@@ -1,0 +1,61 @@
+[project]
+name = "fairx"
+version = "0.1.0"
+description = "Python SDK for FairX"
+readme = "README.md"
+authors = [
+    { name = "Euan Reid", email = "euan@fairx.forex" },
+    { name = "Ronald Filloon", email = "ron@fairx.forex" },
+    { name = "Serena Choi", email = "serena@fairx.forex" },
+]
+requires-python = ">=3.9"
+dependencies = ["pydantic-settings>=2.10.1"]
+
+[build-system]
+requires = ["uv_build>=0.8.11,<0.9.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pre-commit>=4.3.0"]
+lint = ["ruff>=0.12.8"]
+
+[tool.uv]
+default-groups = ["dev", "lint"]
+
+[tool.ruff]
+line-length = 79
+
+[tool.ruff.format]
+quote-style = "single"
+
+[tool.ruff.lint.isort]
+lines-between-types = 1
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "D203", # Conflicts with D211
+    "D212", # Conflicts with D213
+    "D400",
+    "D415",
+    # Lint rules handled by the formatter
+    # https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
+    "W191",
+    "E111",
+    "E114",
+    "E117",
+    "D206",
+    "D300",
+    "Q000",
+    "Q001",
+    "Q002",
+    "Q003",
+    "COM812",
+    "COM819",
+    "ISC001",
+    "ISC002",
+    # Deprecated rules
+    # https://docs.astral.sh/ruff/rules/
+    "PD901",
+    "UP038",
+]
