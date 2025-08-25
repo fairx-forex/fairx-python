@@ -156,6 +156,10 @@ source = { editable = "." }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic-settings" },
+]
+
+[package.optional-dependencies]
+stripe = [
     { name = "stripe" },
 ]
 
@@ -175,8 +179,9 @@ test = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pydantic-settings", specifier = ">=2.10.1" },
-    { name = "stripe", specifier = ">=12.4.0" },
+    { name = "stripe", marker = "extra == 'stripe'", specifier = ">=12.4.0" },
 ]
+provides-extras = ["stripe"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pre-commit", specifier = ">=4.3.0" }]
