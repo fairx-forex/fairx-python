@@ -27,7 +27,7 @@ class Client:
             Settings(fairx_api_key=api_key) if api_key else Settings()
         )
         self.http_client = HTTPXClient(
-            base_url='https://api.fairx.com',
+            base_url=str(self.settings.fairx_url),
             headers={'fairx-api-key': self.settings.fairx_api_key},
         )
 
