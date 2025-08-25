@@ -9,6 +9,10 @@ class ApiKeyError(FairXError):
     """Exception raised for errors related to the API key"""
 
 
+class MissingApiKeyError(ApiKeyError):
+    """Exception raised for a missing API key"""
+
+
 class InvalidApiKeyError(ApiKeyError):
     """Exception raised for an invalid API key"""
 
