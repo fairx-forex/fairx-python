@@ -5,6 +5,7 @@ from __future__ import annotations
 from httpx import Client as HTTPXClient
 
 from fairx.config import Settings
+from fairx.models import ConvertResponse
 
 
 class Client:
@@ -25,10 +26,10 @@ class Client:
         source_country: str,
         target_country: str,
         amount: float,
-    ) -> float:
+    ) -> ConvertResponse:
         """Convert currency from source to target country"""
         response = self.http_client.get(
             f'/api/v1/convert/{source_country}/{amount}/{target_country}',
         )
         response.raise_for_status()
-        return response.json().get('rawValue')
+        return ConvertResponse.model_validate(response.json())
