@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from warnings import warn
 
 from httpx import Client as HTTPXClient
 from httpx import HTTPStatusError
@@ -11,6 +12,13 @@ from httpx import codes as status_codes
 from fairx import exceptions
 from fairx.config import Settings
 from fairx.models import ConvertErrorResponse, ConvertResponse
+
+try:
+    from fairx import stripe
+except ImportError:
+    _has_stripe = False
+else:
+    _has_stripe = True
 
 if TYPE_CHECKING:
     from pydantic.types import PositiveFloat
@@ -32,7 +40,21 @@ class Client:
         if api_key:
             settings_bundle['fairx_api_key'] = api_key
         if stripe_api_key:
+            if not _has_stripe:
+                warn(
+                    ImportWarning(
+                        'Stripe API key provided but package is not installed'
+                    ),
+                    stacklevel=2,
+                )
             settings_bundle['stripe_api_key'] = stripe_api_key
+        elif _has_stripe:
+            warn(
+                ImportWarning(
+                    'Stripe API key not provided but package is installed'
+                ),
+                stacklevel=2,
+            )
 
         self.settings = Settings.model_validate(settings_bundle)
         self.http_client = HTTPXClient(
@@ -80,3 +102,21 @@ class Client:
                     raise exceptions.InvalidTargetCountryError from e
 
             raise
+
+    if _has_stripe:
+
+        def stripe_update_multicurrency_prices(
+            self,
+            price_id: str,
+            new_amount: int,
+            source_currency: str,
+            target_currencies: set[str],
+        ) -> None:
+            """Self wrapper for stripe update"""
+            stripe.update_multicurrency_prices(
+                client=self,
+                price_id=price_id,
+                new_amount=new_amount,
+                source_currency=source_currency,
+                target_currencies=target_currencies,
+            )
