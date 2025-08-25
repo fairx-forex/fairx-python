@@ -22,11 +22,19 @@ class Client:
     settings: Settings
     http_client: HTTPXClient
 
-    def __init__(self, api_key: str | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str | None = None,
+        stripe_api_key: str | None = None,
+    ) -> None:
         """Prepare HTTP client and settings"""
-        self.settings = (
-            Settings(fairx_api_key=api_key) if api_key else Settings()
-        )
+        settings_bundle: dict[str, str] = {}
+        if api_key:
+            settings_bundle['fairx_api_key'] = api_key
+        if stripe_api_key:
+            settings_bundle['stripe_api_key'] = stripe_api_key
+
+        self.settings = Settings.model_validate(settings_bundle)
         self.http_client = HTTPXClient(
             base_url=str(self.settings.fairx_url),
             headers={'fairx-api-key': self.settings.fairx_api_key},
