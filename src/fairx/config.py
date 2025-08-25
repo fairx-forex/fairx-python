@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+from pydantic import AnyHttpUrl
 from pydantic_settings import BaseSettings
-
-if TYPE_CHECKING:
-    from pydantic import AnyHttpUrl
 
 
 class Settings(BaseSettings):
