@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
-from httpx import Client as HTTPXClient
+from typing import TYPE_CHECKING, cast
 
+from httpx import Client as HTTPXClient
+from httpx import HTTPStatusError
+from httpx import codes as status_codes
+
+from fairx import exceptions
 from fairx.config import Settings
 from fairx.models import ConvertResponse
+
+if TYPE_CHECKING:
+    from pydantic.types import PositiveFloat
+
+    from fairx.types import ConvertErrorResponse
 
 
 class Client:
@@ -21,15 +31,41 @@ class Client:
             headers={'fairx-api-key': self.settings.fairx_api_key},
         )
 
-    def convert(
+    def convert(  # noqa: C901
         self,
         source_country: str,
         target_country: str,
-        amount: float,
+        amount: PositiveFloat,
     ) -> ConvertResponse:
         """Convert currency from source to target country"""
+        if amount <= 0:
+            msg = 'Amount must be positive'
+            raise exceptions.InvalidAmountError(msg)
         response = self.http_client.get(
             f'/api/v1/convert/{source_country}/{amount}/{target_country}',
         )
-        response.raise_for_status()
-        return ConvertResponse.model_validate(response.json())
+        try:
+            response.raise_for_status()
+            return ConvertResponse.model_validate(response.json())
+        except HTTPStatusError as e:
+            error = cast('ConvertErrorResponse', e.response.json()).error
+            status = e.response.status_code
+
+            if status == status_codes.UNAUTHORIZED:
+                if error == 'Missing API key':
+                    raise exceptions.MissingApiKeyError from e
+                if error == 'Invalid API key':
+                    raise exceptions.InvalidApiKeyError from e
+            if status == status_codes.PAYMENT_REQUIRED:
+                raise exceptions.ExpiredApiKeyError from e
+            if status == status_codes.TOO_MANY_REQUESTS:
+                raise exceptions.RateLimitExceededError from e
+            if status == status_codes.UNPROCESSABLE_ENTITY:
+                raise exceptions.InvalidAmountError from e
+            if status == status_codes.NOT_FOUND:
+                if error == 'Source country not found':
+                    raise exceptions.InvalidSourceCountryError from e
+                if error == 'Target country not found':
+                    raise exceptions.InvalidTargetCountryError from e
+
+            raise
