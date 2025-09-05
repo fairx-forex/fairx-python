@@ -8,7 +8,7 @@ import pytest
 
 from pydantic import ValidationError
 
-from fairx import Client
+from fairx import Client, exceptions
 
 
 @pytest.fixture
@@ -42,3 +42,20 @@ class TestClientInitialisation:
         """Validate that initialization without any API key errors"""
         with pytest.raises(ValidationError):
             Client()
+
+
+class TestClientMethods:
+    """Tests related to universal client methods and API interactions"""
+
+    client: Client
+
+    @pytest.fixture(autouse=True)
+    def setup_client(self, mock_env_api_key: None) -> None:
+        """Create a client instance for tests"""
+        self.client = Client()
+
+    def test_convert_with_negative_amount(self) -> None:
+        """Validate that negative amounts raise InvalidAmountError"""
+        with pytest.raises(exceptions.InvalidAmountError) as exc_info:
+            self.client.convert('US', 'GB', -100.0)
+        assert str(exc_info.value) == 'Amount must be positive'
