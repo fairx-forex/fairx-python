@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 class Client:
     """FairX API Client"""
 
+    settings: Settings
+    http_client: HTTPXClient
+
     def __init__(self, api_key: str | None = None) -> None:
         """Prepare HTTP client and settings"""
         self.settings = (
