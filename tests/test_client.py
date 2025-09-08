@@ -1,9 +1,5 @@
 """Test the FairX API Client"""
 
-# We test different methods of configuring the client (environment variables
-# and directly passing the API key) as well as the validations on different
-# input scenarios and API responses.
-
 import pytest
 import respx
 
