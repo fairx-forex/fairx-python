@@ -183,7 +183,7 @@ class TestClientMethods:
         ).mock(
             return_value=Response(
                 json={'error': 'Invalid source country'},
-                status_code=422,
+                status_code=404,
             )
         )
         with pytest.raises(exceptions.InvalidSourceCountryError):
@@ -199,7 +199,7 @@ class TestClientMethods:
         ).mock(
             return_value=Response(
                 json={'error': 'Invalid target country'},
-                status_code=422,
+                status_code=404,
             )
         )
         with pytest.raises(exceptions.InvalidTargetCountryError):
