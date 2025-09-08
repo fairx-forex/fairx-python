@@ -173,7 +173,7 @@ class TestClientMethods:
         self,
         respx_mock: respx.MockRouter,
     ) -> None:
-        """Validate that invalid source country raises InvalidSourceCountryError"""
+        """Validate invalid source country raises InvalidSourceCountryError"""
         respx_mock.get(
             f'{self.client.settings.fairx_url}api/v1/convert/XX/100/GB',
         ).mock(
@@ -189,7 +189,7 @@ class TestClientMethods:
         self,
         respx_mock: respx.MockRouter,
     ) -> None:
-        """Validate that invalid target country raises InvalidTargetCountryError"""
+        """Validate invalid target country raises InvalidTargetCountryError"""
         respx_mock.get(
             f'{self.client.settings.fairx_url}api/v1/convert/US/100/XX',
         ).mock(
