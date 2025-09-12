@@ -57,8 +57,7 @@ ignore = [
     "ISC002",
     # Deprecated rules
     # https://docs.astral.sh/ruff/rules/
-    "PD901",
-    "UP038",
+    # [None in current release]
 ]
 
 [tool.ruff.per-file-ignores]
