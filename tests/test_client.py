@@ -93,7 +93,7 @@ class TestClientMethods:
             f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
         ).mock(
             return_value=Response(
-                json={'error': 'Missing API key'},
+                json={'success': False, 'error': 'Missing API key'},
                 status_code=401,
             )
         )
@@ -109,7 +109,7 @@ class TestClientMethods:
             f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
         ).mock(
             return_value=Response(
-                json={'error': 'Invalid API key'},
+                json={'success': False, 'error': 'Invalid API key'},
                 status_code=401,
             )
         )
@@ -125,7 +125,7 @@ class TestClientMethods:
             f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
         ).mock(
             return_value=Response(
-                json={'error': 'Expired API key'},
+                json={'success': False, 'error': 'Expired API key'},
                 status_code=402,
             )
         )
@@ -141,7 +141,7 @@ class TestClientMethods:
             f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
         ).mock(
             return_value=Response(
-                json={'error': 'Rate limit exceeded'},
+                json={'success': False, 'error': 'Rate limit exceeded'},
                 status_code=429,
             )
         )
@@ -160,7 +160,7 @@ class TestClientMethods:
             f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
         ).mock(
             return_value=Response(
-                json={'error': 'Invalid amount'},
+                json={'success': False, 'error': 'Invalid amount'},
                 status_code=422,
             )
         )
@@ -178,7 +178,7 @@ class TestClientMethods:
             f'{self.client.settings.fairx_url}api/v1/convert/XX/100/GB',
         ).mock(
             return_value=Response(
-                json={'error': 'Invalid source country'},
+                json={'success': False, 'error': 'Source country not found'},
                 status_code=404,
             )
         )
@@ -194,7 +194,7 @@ class TestClientMethods:
             f'{self.client.settings.fairx_url}api/v1/convert/US/100/XX',
         ).mock(
             return_value=Response(
-                json={'error': 'Invalid target country'},
+                json={'success': False, 'error': 'Target country not found'},
                 status_code=404,
             )
         )

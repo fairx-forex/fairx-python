@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from httpx import Client as HTTPXClient
 from httpx import HTTPStatusError
@@ -10,12 +10,10 @@ from httpx import codes as status_codes
 
 from fairx import exceptions
 from fairx.config import Settings
-from fairx.models import ConvertResponse
+from fairx.models import ConvertErrorResponse, ConvertResponse
 
 if TYPE_CHECKING:
     from pydantic.types import PositiveFloat
-
-    from fairx.types import ConvertErrorResponse
 
 
 class Client:
@@ -51,13 +49,15 @@ class Client:
             response.raise_for_status()
             return ConvertResponse.model_validate(response.json())
         except HTTPStatusError as e:
-            error = cast('ConvertErrorResponse', e.response.json()).error
+            error_response = ConvertErrorResponse.model_validate(
+                e.response.json()
+            )
             status = e.response.status_code
 
             if status == status_codes.UNAUTHORIZED:
-                if error == 'Missing API key':
+                if error_response.error == 'Missing API key':
                     raise exceptions.MissingApiKeyError from e
-                if error == 'Invalid API key':
+                if error_response.error == 'Invalid API key':
                     raise exceptions.InvalidApiKeyError from e
             if status == status_codes.PAYMENT_REQUIRED:
                 raise exceptions.ExpiredApiKeyError from e
@@ -66,9 +66,9 @@ class Client:
             if status == status_codes.UNPROCESSABLE_ENTITY:
                 raise exceptions.InvalidAmountError from e
             if status == status_codes.NOT_FOUND:
-                if error == 'Source country not found':
+                if error_response.error == 'Source country not found':
                     raise exceptions.InvalidSourceCountryError from e
-                if error == 'Target country not found':
+                if error_response.error == 'Target country not found':
                     raise exceptions.InvalidTargetCountryError from e
 
             raise
