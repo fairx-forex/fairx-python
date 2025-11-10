@@ -27,7 +27,7 @@ def mock_stripe_client()
 # Test: Integration logic
 # Does your code call the FairX conversion API for each currency?
 
-# Test: Error Handling
+# Test: Error Handling (+Include handling stripe errors)
 # Does your code handle errors properly and avoid calling Stripe when it shouldn't?
 
 
