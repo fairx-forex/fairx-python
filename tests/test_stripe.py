@@ -1,4 +1,4 @@
-"""Test the Stripe API integration"""
+"""Unit Testing Stripe API Responses without Real API Calls"""
 
 import pytest
 import respx
@@ -8,6 +8,39 @@ from httpx import Request, Response
 
 from fairx import Client
 from fairx.stripe import update_multicurrency_prices
+
+# WIP: Create a fixture to set up the general purpose mocks
+@pytest.fixture
+def mock_fairx_api(respx_mock: respx.MockRouter) -> None:
+    """Mock FairX API responses to isolate Stripe unit testing"""
+    respx_mock.get(
+        "https://api.fairx.com/api/v1/convert/USD/1000/EUR"
+    ).mock(
+        return_value=Response(
+            json={
+                'success': True,
+                'rawValue': '842.94',
+                'roundedValue': '842.94',
+                'formattedValue': '€842.94',
+            },
+            status_code=200,
+        )
+    )
+
+    respx_mock.get(
+        "https://api.fairx.com/api/v1/convert/USD/1000/CAD"
+    ).mock(
+        return_value=Response(
+            json={
+                'success': True,
+                'rawValue': '1361.53',
+                'roundedValue': '1361.53',
+                'formattedValue': 'CA$1361.53',
+            },
+            status_code=200,
+        )
+    )
+
 
 
 class TestStripeIntegration:
@@ -39,6 +72,8 @@ class TestStripeIntegration:
         )
 
         # Execute the function
+        # MOVE THIS PATTERNS TO THE GENERAL-PURPOSE MOCK FIXTURE
+        # right now, this calls our api; set up a mock
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -135,7 +170,8 @@ class TestStripeIntegration:
             )
         )
 
-        # Execute and verify no exceptions
+        # Execute and verify no exceptions ->
+        # MOVE THIS PATTERNS TO THE GENERAL-PURPOSE MOCK FIXTURE
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -206,6 +242,7 @@ class TestStripeIntegration:
             target_currencies={'EUR', 'GBP'},
         )
 
+# ADD: check if FairX is being called when it should not be
     def test_empty_target_currencies_workflow(
         self,
         respx_mock: respx.MockRouter,
