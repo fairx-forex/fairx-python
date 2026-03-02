@@ -11,7 +11,7 @@ from fairx.stripe import update_multicurrency_prices
 
 
 @pytest.fixture(autouse=True)
-def mock_apis(respx_mock: respx.MockRouter) -> None:
+def mock_apis(respx_mock: respx.MockRouter) -> respx.MockRouter:
     """Mock both FairX and Stripe APIs for standard success scenarios"""
     # Mock FairX API responses
     respx_mock.get(
@@ -51,6 +51,7 @@ def mock_apis(respx_mock: respx.MockRouter) -> None:
             status_code=200,
         )
     )
+    return respx_mock
 
 
 class TestStripeResponses:
@@ -66,7 +67,75 @@ class TestStripeResponses:
             stripe_api_key='sk_test_stripe_key'
         )
 
+#WIP: Task List for unit testing Stripe responses
+# 1. Success scenarios - verify integration workflow completes
+#    - 1a. Single currency conversion
+#    - 1b. Multiple currency conversions  
+#    - 1c. Empty target currencies (source only)
+# 2. Data transformation - verify FairX data -> Stripe format
+#    - 2a. Currency amount conversion to cents (8.50 -> 850)
+# 3. Stripe error responses - verify error handling
+#    - 3a. Invalid price_id (404 from Stripe)
+#    - 3b. Authentication error (401 from Stripe) 
+#    - 3c. Rate limiting (429 from Stripe)
+#    - 3d. Invalid request format (400 from Stripe)
 
+# 1a.
+    def test_covert_single_currency_workflow(
+        self,
+        mock_apis: respx.MockRouter,
+    ) -> None:
+        """Successfully covert a single currency and update Stripe price"""
+        update_multicurrency_prices(
+            client=self.client,
+            price_id='price_test123',
+            new_amount=1000,
+            source_currency='USD',
+            target_currencies={'EUR'},
+        )
+        assert self.client.convert('USD', 'EUR', 1000).formatted_value == '€842.94'
+
+# 1b.
+    def test_convert_multiple_currency_workflow(
+        self,
+        mock_apis: respx.MockRouter,
+    ) -> None:
+        """Successfully convert multiple currencies and update Stripe prices"""
+        update_multicurrency_prices(
+            client=self.client,
+            price_id='price_test123',
+            new_amount=1000,
+            source_currency='USD',
+            target_currencies={'EUR', 'CAD'},
+        )
+        assert self.client.convert(
+            'USD', 'EUR', 1000).formatted_value == '€842.94'
+        assert self.client.convert(
+            'USD', 'CAD', 1000).formatted_value == 'CA$1361.53'
+
+# 1c.
+    def test_empty_target_currencies_workflow(
+        self,
+        mock_apis: respx.MockRouter,
+    ) -> None:
+        """Successfully update Stripe price with no currency conversions (source only)"""
+        update_multicurrency_prices(
+            client=self.client,
+            price_id='price_test123',
+            new_amount=1000,
+            source_currency='USD',
+            target_currencies=set(),  # No FairX calls should be made
+        )
+        assert self.client.convert(
+            'USD', 'USD', 1000).formatted_value == '$1000.00'
+
+
+
+
+
+
+
+# Note: Existing code
     def test_currency_conversion_math(
         self,
         respx_mock: respx.MockRouter,
