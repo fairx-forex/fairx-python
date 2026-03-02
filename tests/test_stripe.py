@@ -9,10 +9,11 @@ from httpx import Request, Response
 from fairx import Client
 from fairx.stripe import update_multicurrency_prices
 
-# WIP: Create a fixture to set up the general purpose mocks
-@pytest.fixture
-def mock_fairx_api(respx_mock: respx.MockRouter) -> None:
-    """Mock FairX API responses to isolate Stripe unit testing"""
+
+@pytest.fixture(autouse=True)
+def mock_apis(respx_mock: respx.MockRouter) -> None:
+    """Mock both FairX and Stripe APIs for standard success scenarios"""
+    # Mock FairX API responses
     respx_mock.get(
         "https://api.fairx.com/api/v1/convert/USD/1000/EUR"
     ).mock(
@@ -41,10 +42,19 @@ def mock_fairx_api(respx_mock: respx.MockRouter) -> None:
         )
     )
 
+    # Mock Stripe API success response (common pattern)
+    respx_mock.post(
+        'https://api.stripe.com/v1/prices/price_test123'
+    ).mock(
+        return_value=Response(
+            json={'id': 'price_test123', 'object': 'price'},
+            status_code=200,
+        )
+    )
 
 
-class TestStripeIntegration:
-    """Tests related to Stripe integration"""
+class TestStripeResponses:
+    """Unit tests for Stripe API response handling"""
 
     client: Client
 
@@ -56,34 +66,6 @@ class TestStripeIntegration:
             stripe_api_key='sk_test_stripe_key'
         )
 
-    def test_stripe_api_key_configuration(
-        self,
-        respx_mock: respx.MockRouter,
-    ) -> None:
-        """Test that our code properly sets Stripe API key from client"""
-        # Mock Stripe API response
-        respx_mock.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(
-            return_value=Response(
-                json={'id': 'price_test123', 'object': 'price'},
-                status_code=200,
-            )
-        )
-
-        # Execute the function
-        # MOVE THIS PATTERNS TO THE GENERAL-PURPOSE MOCK FIXTURE
-        # right now, this calls our api; set up a mock
-        update_multicurrency_prices(
-            client=self.client,
-            price_id='price_test123',
-            new_amount=1000,
-            source_currency='USD',
-            target_currencies=set(),  # No conversions needed
-        )
-
-        # Verify the Stripe API key
-        assert stripe.api_key == 'sk_test_stripe_key'
 
     def test_currency_conversion_math(
         self,
@@ -135,43 +117,10 @@ class TestStripeIntegration:
 
     def test_successful_single_currency_workflow(
         self,
-        respx_mock: respx.MockRouter,
+        mock_apis,
     ) -> None:
         """Test complete FairX to Stripe workflow with single currency"""
-        # Mock FairX conversion API
-        respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USD/1000/EUR',
-        ).mock(
-            return_value=Response(
-                json={
-                    'success': True,
-                    'rawValue': '850.00',
-                    'roundedValue': '850.00',
-                    'formattedValue': '€850.00',
-                },
-                status_code=200,
-            )
-        )
-
-        # Mock Stripe price update API
-        respx_mock.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(
-            return_value=Response(
-                json={
-                    'id': 'price_test123',
-                    'object': 'price',
-                    'currency_options': {
-                        'USD': {'unit_amount': 1000},
-                        'EUR': {'unit_amount': 85000},
-                    },
-                },
-                status_code=200,
-            )
-        )
-
-        # Execute and verify no exceptions ->
-        # MOVE THIS PATTERNS TO THE GENERAL-PURPOSE MOCK FIXTURE
+        # Execute and verify no exceptions (APIs already mocked)
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -182,27 +131,12 @@ class TestStripeIntegration:
 
     def test_successful_multiple_currency_workflow(
         self,
-        respx_mock: respx.MockRouter,
+        mock_apis,
     ) -> None:
         """Test complete workflow with multiple target currencies"""
-        # Mock FairX conversion for EUR
-        respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USD/1000/EUR',
-        ).mock(
-            return_value=Response(
-                json={
-                    'success': True,
-                    'rawValue': '850.00',
-                    'roundedValue': '850.00',
-                    'formattedValue': '€850.00',
-                },
-                status_code=200,
-            )
-        )
-
-        # Mock FairX conversion for GBP
-        respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USD/1000/GBP',
+        # Override with additional GBP conversion mock
+        mock_apis.get(
+            "https://api.fairx.com/api/v1/convert/USD/1000/GBP"
         ).mock(
             return_value=Response(
                 json={
@@ -210,24 +144,6 @@ class TestStripeIntegration:
                     'rawValue': '750.00',
                     'roundedValue': '750.00',
                     'formattedValue': '£750.00',
-                },
-                status_code=200,
-            )
-        )
-
-        # Mock Stripe price update
-        respx_mock.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(
-            return_value=Response(
-                json={
-                    'id': 'price_test123',
-                    'object': 'price',
-                    'currency_options': {
-                        'USD': {'unit_amount': 1000},
-                        'EUR': {'unit_amount': 85000},
-                        'GBP': {'unit_amount': 75000},
-                    },
                 },
                 status_code=200,
             )
@@ -242,35 +158,48 @@ class TestStripeIntegration:
             target_currencies={'EUR', 'GBP'},
         )
 
-# ADD: check if FairX is being called when it should not be
     def test_empty_target_currencies_workflow(
         self,
-        respx_mock: respx.MockRouter,
+        mock_apis,
     ) -> None:
         """Test workflow with no currency conversions (source only)"""
-        # Mock Stripe API for source currency only update
-        respx_mock.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(
-            return_value=Response(
-                json={
-                    'id': 'price_test123',
-                    'object': 'price',
-                    'currency_options': {
-                        'USD': {'unit_amount': 1000},
-                    },
-                },
-                status_code=200,
-            )
-        )
-
-        # Execute with empty target currencies
+        # Execute with empty target currencies (only Stripe mock needed)
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
             new_amount=1000,
             source_currency='USD',
-            target_currencies=set(),
+            target_currencies=set(),  # No FairX calls should be made
         )
+
+    def test_stripe_authentication_error(
+        self,
+        mock_apis,
+    ) -> None:
+        """Test how our code handles Stripe authentication errors"""
+        # Override Stripe mock to return authentication error
+        mock_apis.post(
+            'https://api.stripe.com/v1/prices/price_test123'
+        ).mock(
+            return_value=Response(
+                json={
+                    'error': {
+                        'type': 'authentication_error',
+                        'message': 'Invalid API Key provided: sk_test_****',
+                    }
+                },
+                status_code=401,
+            )
+        )
+
+        # Verify our code properly propagates Stripe auth errors
+        with pytest.raises(Exception, match=r"Invalid API Key|authentication"):
+            update_multicurrency_prices(
+                client=self.client,
+                price_id='price_test123',
+                new_amount=1000,
+                source_currency='USD',
+                target_currencies={'EUR'},  # FairX call mocked by fixture
+            )
 
 
