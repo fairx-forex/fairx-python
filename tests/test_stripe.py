@@ -10,7 +10,6 @@ from fairx import Client
 from fairx.stripe import update_multicurrency_prices
 
 
-#WIP: Separate the mocks for FairX and Stripe APIs
 @pytest.fixture
 def mock_fairx_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
     """Mock FairX API responses for standard success scenarios"""
@@ -58,7 +57,7 @@ def mock_stripe_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
     return respx_mock
 
 
-class TestStripeResponses:
+class TestStripeIntegration:
     """Unit tests for Stripe API response handling"""
 
     client: Client
@@ -169,7 +168,27 @@ class TestStripeResponses:
         assert 'unit_amount=85000' in request_data
 
 
+class TestStripeErrorHandling:
+    """Tests for Stripe API error response scenarios"""
 
+    client: Client
+
+    @pytest.fixture(autouse=True)
+    def setup_client(self) -> None:
+        """Create a client instance for tests"""
+        self.client = Client(
+            api_key='test_fairx_key',
+            stripe_api_key='sk_test_stripe_key'
+        )
+    
+    #WIP: Implement tests
+    def test_invalid_price_id(self)
+
+    def test_authentication_error(self)
+
+    def test_rate_limiting(self)
+
+    def test_invalid_request_format(self)
 
 
 
