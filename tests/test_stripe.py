@@ -10,9 +10,10 @@ from fairx import Client
 from fairx.stripe import update_multicurrency_prices
 
 
-@pytest.fixture(autouse=True)
-def mock_apis(respx_mock: respx.MockRouter) -> respx.MockRouter:
-    """Mock both FairX and Stripe APIs for standard success scenarios"""
+#WIP: Separate the mocks for FairX and Stripe APIs
+@pytest.fixture
+def mock_fairx_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
+    """Mock FairX API responses for standard success scenarios"""
     # Mock FairX API responses
     respx_mock.get(
         "https://api.fairx.com/api/v1/convert/USD/1000/EUR"
@@ -41,8 +42,11 @@ def mock_apis(respx_mock: respx.MockRouter) -> respx.MockRouter:
             status_code=200,
         )
     )
+    return respx_mock
 
-    # Mock Stripe API success response (common pattern)
+@pytest.fixture
+def mock_stripe_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
+    """Mock Stripe API responses for standard success scenarios"""
     respx_mock.post(
         'https://api.stripe.com/v1/prices/price_test123'
     ).mock(
@@ -80,10 +84,11 @@ class TestStripeResponses:
 #    - 3c. Rate limiting (429 from Stripe)
 #    - 3d. Invalid request format (400 from Stripe)
 
-# 1a.
+    # 1a.
     def test_covert_single_currency_workflow(
         self,
-        mock_apis: respx.MockRouter,
+        mock_fairx_api: respx.MockRouter,
+        mock_stripe_api: respx.MockRouter,
     ) -> None:
         """Successfully covert a single currency and update Stripe price"""
         update_multicurrency_prices(
@@ -96,10 +101,11 @@ class TestStripeResponses:
         assert self.client.convert(
             'USD', 'EUR', 1000).formatted_value == '€850.00'
 
-# 1b.
+    # 1b.
     def test_convert_multiple_currency_workflow(
         self,
-        mock_apis: respx.MockRouter,
+        mock_fairx_api: respx.MockRouter,
+        mock_stripe_api: respx.MockRouter,
     ) -> None:
         """Successfully convert multiple currencies and update Stripe prices"""
         update_multicurrency_prices(
@@ -114,10 +120,10 @@ class TestStripeResponses:
         assert self.client.convert(
             'USD', 'CAD', 1000).formatted_value == 'CA$1361.53'
 
-# 1c.
+    # 1c.
     def test_empty_target_currencies_workflow(
         self,
-        mock_apis: respx.MockRouter,
+        mock_stripe_api: respx.MockRouter,
     ) -> None:
         """Successfully update Stripe price with no currency conversions (source only)"""
         update_multicurrency_prices(
@@ -130,26 +136,38 @@ class TestStripeResponses:
         assert self.client.convert(
             'USD', 'USD', 1000).formatted_value == '$1000.00'
 
-# 2.
-    def test_currency_conversion_math(
+    # 2.
+    def test_currency_conversion(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: respx.MockRouter,
+        mock_stripe_api: respx.MockRouter,
     ) -> None:
-        """Verify FairX currency conversion results are correctly transformed for Stripe"""
-        # Mock FairX to return a specific conversion rate
-        respx_mock.get(
-            "https://api.fairx.com/api/v1/convert/USD/1000/EUR"
-        ).mock(
-            return_value=Response(
-                json={
-                    'success': True,
-                    'rawValue': '850.00',
-                    'roundedValue': '850.00',
-                    'formattedValue': '€850.00',
-                },
-                status_code=200,
-            )
+        """Verify FairX results are correctly transformed for Stripe"""
+        # Capture what gets sent to Stripe
+        captured_requests: list[Request] = []
+        def capture_request(request: Request) -> Response:
+            captured_requests.append(request)
+            return Response(
+                json={'id': 'price_test123', 'object': 'price'},
+                status_code=200
+             )
+
+        mock_stripe_api.post(
+            'https://api.stripe.com/v1/prices/price_test123'
+        ).mock(side_effect=capture_request)
+
+        update_multicurrency_prices(
+            client=self.client,
+            price_id='price_test123',
+            new_amount=1000,  # $10.00 in cents
+            source_currency='USD',
+            target_currencies={'EUR'},
         )
+
+        # Verify the conversion
+        request_data = captured_requests[0].content.decode()
+        assert 'unit_amount=85000' in request_data
+
 
 
 
