@@ -146,7 +146,8 @@ class TestStripeSuccessScenarios:
 
         # Verify the conversion
         request_data = captured_requests[0].content.decode()
-        assert 'unit_amount=85000' in request_data
+        assert 'currency_options[eur][unit_amount]=85000' in request_data
+        assert 'currency_options[usd][unit_amount]=1000' in request_data
 
 
 class TestStripeErrorHandling:
@@ -308,29 +309,29 @@ class TestStripeErrorHandling:
             )
 
     def test_permission_error(
-            self,
-            mock_stripe_api: respx.MockRouter,
-        ) -> None:
-            """Test error propagation when Stripe returns a permission error"""
-            mock_stripe_api.post(
-                'https://api.stripe.com/v1/prices/price_test123'
-            ).mock(
-                return_value=Response(
-                    json={
-                        'error': {
-                            'type': 'permission_error',
-                            'message': 'You do not have permission'
-                            }
-                        },
-                    status_code=403
-                )
+        self,
+        mock_stripe_api: respx.MockRouter,
+    ) -> None:
+        """Test error propagation when Stripe returns a permission error"""
+        mock_stripe_api.post(
+            'https://api.stripe.com/v1/prices/price_test123'
+        ).mock(
+            return_value=Response(
+                json={
+                    'error': {
+                        'type': 'permission_error',
+                        'message': 'You do not have permission'
+                        }
+                    },
+                status_code=403
             )
+        )
 
-            with pytest.raises(stripe.error.PermissionError):
-                update_multicurrency_prices(
-                    client=self.client,
-                    price_id='price_test123',
-                    new_amount=1000,
-                    source_currency='USD',
-                    target_currencies={'EUR'},
-                )
+        with pytest.raises(stripe.error.PermissionError):
+            update_multicurrency_prices(
+                client=self.client,
+                price_id='price_test123',
+                new_amount=1000,
+                source_currency='USD',
+                target_currencies={'EUR'},
+            )
