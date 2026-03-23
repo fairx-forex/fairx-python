@@ -1,4 +1,4 @@
-"""Unit Testing Stripe API Responses with mocked API responses"""
+"""Unit Testing Stripe API Responses with mocked APIs"""
 
 import pytest
 import respx
