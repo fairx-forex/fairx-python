@@ -19,6 +19,7 @@ def update_multicurrency_prices(
 ) -> None:
     """Update Stripe prices for a given product"""
     stripe.api_key = client.settings.stripe_api_key
+    stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
 
     new_prices = {
         source_currency: {
