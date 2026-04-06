@@ -2,37 +2,124 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from statistics import median
 from typing import TYPE_CHECKING
 
 import stripe
 
+from fairx.models import CountryAmount, CurrencyResolutionStrategy
+
 if TYPE_CHECKING:
     from fairx.client import Client
+
+_DATA_DIR = Path(__file__).parent
+
+_country_data_map: dict[str, dict[str, str]] | None = None
+_country_population_map: dict[str, int] | None = None
+
+
+def _load_country_data_map() -> dict[str, dict[str, str]]:
+    global _country_data_map  # noqa: PLW0603
+    if _country_data_map is None:
+        with (_DATA_DIR / 'country_data_map.json').open() as f:
+            _country_data_map = json.load(f)
+    return _country_data_map
+
+
+def _load_country_population_map() -> dict[str, int]:
+    global _country_population_map  # noqa: PLW0603
+    if _country_population_map is None:
+        with (_DATA_DIR / 'country_population_map.json').open() as f:
+            _country_population_map = json.load(f)
+    return _country_population_map
+
+
+def country_to_currency_code(country_code: str) -> str:
+    """Map an ISO 3166-1 alpha-3 country code to its lowercase
+    ISO 4217 currency code."""
+    data_map = _load_country_data_map()
+    entry = data_map.get(country_code.upper())
+    if entry is None:
+        msg = f'Unknown country code: {country_code}'
+        raise ValueError(msg)
+    return entry['currency'].lower()
+
+
+def resolve_amounts(
+    amounts: list[CountryAmount],
+    strategy: CurrencyResolutionStrategy = 'highest',
+) -> float:
+    """Collapse multiple per-country amounts into a single value
+    using the given resolution strategy."""
+    if len(amounts) == 1:
+        return amounts[0].amount
+
+    values = [a.amount for a in amounts]
+
+    if strategy == 'highest':
+        return max(values)
+    if strategy == 'lowest':
+        return min(values)
+    if strategy == 'median':
+        return median(values)
+
+    # population_weighted_mean
+    pop_map = _load_country_population_map()
+    weighted_sum = 0.0
+    total_pop = 0
+    for a in amounts:
+        pop = pop_map.get(a.country.upper(), 0)
+        weighted_sum += a.amount * pop
+        total_pop += pop
+
+    if total_pop == 0:
+        return median(values)
+
+    return weighted_sum / total_pop
 
 
 def update_multicurrency_prices(
     client: Client,
     price_id: str,
     new_amount: int,
-    source_currency: str,
-    target_currencies: set[str],
+    source_country: str,
+    target_countries: set[str],
+    strategy: CurrencyResolutionStrategy = 'highest',
 ) -> None:
     """Update Stripe prices for a given product"""
     stripe.api_key = client.settings.stripe_api_key
     stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
 
-    new_prices = {
+    source_currency = country_to_currency_code(source_country)
+
+    currency_options: dict[str, dict[str, int]] = {
         source_currency: {
             'unit_amount': new_amount,
         }
     }
 
-    for currency in target_currencies:
-        new_prices[currency] = {
-            'unit_amount': int(
-                client.convert(source_currency, currency, new_amount).raw_value
+    # Group target countries by their resolved currency
+    currency_to_countries: dict[str, list[str]] = {}
+    for country in target_countries:
+        currency = country_to_currency_code(country)
+        currency_to_countries.setdefault(currency, []).append(country)
+
+    # Convert and resolve each currency group
+    for currency, countries in currency_to_countries.items():
+        country_amounts: list[CountryAmount] = []
+        for country in countries:
+            result = client.convert(
+                source_country, country, new_amount
             )
-            * 100,  # Convert to cents
+            country_amounts.append(
+                CountryAmount(country=country, amount=result.raw_value)
+            )
+
+        resolved = resolve_amounts(country_amounts, strategy)
+        currency_options[currency] = {
+            'unit_amount': int(resolved) * 100,
         }
 
-    stripe.Price.modify(price_id, currency_options=new_prices)
+    stripe.Price.modify(price_id, currency_options=currency_options)

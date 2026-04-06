@@ -109,14 +109,16 @@ class Client:
             self,
             price_id: str,
             new_amount: int,
-            source_currency: str,
-            target_currencies: set[str],
+            source_country: str,
+            target_countries: set[str],
+            strategy: str = 'highest',
         ) -> None:
             """Self wrapper for stripe update"""
             stripe.update_multicurrency_prices(
                 client=self,
                 price_id=price_id,
                 new_amount=new_amount,
-                source_currency=source_currency,
-                target_currencies=target_currencies,
+                source_country=source_country,
+                target_countries=target_countries,
+                strategy=strategy,
             )
