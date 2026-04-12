@@ -161,6 +161,23 @@ class TestResolveAmounts:
         )
         assert result == 200.0  # median fallback
 
+class TestStripeInputValidation:
+    """Test for input validation that happens before any API calls"""
+
+    def test_update_without_stripe_api_key(self) -> None:
+        """Test that missing Stripe API key raises ValueError"""
+        client_without_stripe = Client(
+            api_key='test_fairx_key')
+
+        with pytest.raises(ValueError, match='Stripe API key is not configured'):
+            update_multicurrency_prices(
+                client=client_without_stripe,
+                price_id='price_test123',
+                new_amount=1000,
+                source_country='USA',
+                target_countries=set(),
+            )
+
 
 class TestStripeSuccessScenarios:
     """Unit tests for successful Stripe operations with mocked APIs"""
@@ -335,6 +352,8 @@ class TestStripeErrorHandling:
             api_key='test_fairx_key',
             stripe_api_key='sk_test_stripe_key',
         )
+    
+    def test_update_without_stripe_api_key(self, )
 
     def test_update_with_invalid_price_id(
         self,

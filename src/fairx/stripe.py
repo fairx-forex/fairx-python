@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+
 from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
@@ -90,6 +91,10 @@ def update_multicurrency_prices(
 ) -> None:
     """Update Stripe prices for a given product"""
     stripe.api_key = client.settings.stripe_api_key
+    if not stripe.api_key:
+        raise ValueError(
+            'Stripe API key is not configured.'
+        )
     stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
 
     source_currency = country_to_currency_code(source_country)
