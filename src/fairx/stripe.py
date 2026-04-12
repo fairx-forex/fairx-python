@@ -17,6 +17,11 @@ if TYPE_CHECKING:
 
 _DATA_DIR = Path(__file__).parent
 
+ZERO_DECIMAL_CURRENCIES = frozenset({
+    'bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga',
+    'pyg', 'rwf', 'vnd', 'vuv', 'xaf', 'xof', 'xpf',
+})
+
 _country_data_map: dict[str, dict[str, str]] | None = None
 _country_population_map: dict[str, int] | None = None
 
@@ -81,6 +86,18 @@ def resolve_amounts(
     return weighted_sum / total_pop
 
 
+def format_amount_for_stripe(amount: float, currency: str) -> int:
+    """
+    Convert a raw conversion amount to Stripe's smallest currency
+
+    For zero-decimal currencies the amount is rounded directly;
+    for all others it is multiplied by 100 first, then rounded.
+    """
+    if currency.lower() in ZERO_DECIMAL_CURRENCIES:
+        return round(amount)
+    return round(amount * 100)
+
+
 def update_multicurrency_prices(
     client: Client,
     price_id: str,
@@ -124,7 +141,7 @@ def update_multicurrency_prices(
 
         resolved = resolve_amounts(country_amounts, strategy)
         currency_options[currency] = {
-            'unit_amount': int(resolved) * 100,
+            'unit_amount': format_amount_for_stripe(resolved, currency),
         }
 
     stripe.Price.modify(price_id, currency_options=currency_options)

@@ -8,7 +8,9 @@ from httpx import Request, Response
 
 from fairx import Client
 from fairx.stripe import (
+    ZERO_DECIMAL_CURRENCIES,
     country_to_currency_code,
+    format_amount_for_stripe,
     resolve_amounts,
     update_multicurrency_prices,
 )
@@ -179,6 +181,30 @@ class TestStripeInputValidation:
             )
 
 
+class TestFormatAmountForStripe:
+    """Tests for format_amount_for_stripe conversion"""
+
+    def test_standard_currency_multiplies_by_100(self) -> None:
+        assert format_amount_for_stripe(1361.53, 'cad') == 136153
+
+    def test_standard_currency_rounds_half_up(self) -> None:
+        assert format_amount_for_stripe(8.505, 'usd') == 851
+
+    def test_zero_decimal_currency_no_multiplier(self) -> None:
+        assert format_amount_for_stripe(500.4, 'jpy') == 500
+
+    def test_zero_decimal_currency_rounds(self) -> None:
+        assert format_amount_for_stripe(500.6, 'jpy') == 501
+
+    def test_all_zero_decimal_currencies_recognised(self) -> None:
+        for cur in ZERO_DECIMAL_CURRENCIES:
+            assert format_amount_for_stripe(100.0, cur) == 100
+
+    def test_sub_unit_value_not_truncated_to_zero(self) -> None:
+        # The original bug: int(0.87) * 100 == 0
+        assert format_amount_for_stripe(0.87, 'usd') == 87
+
+
 class TestStripeSuccessScenarios:
     """Unit tests for successful Stripe operations with mocked APIs"""
 
@@ -336,8 +362,8 @@ class TestStripeSuccessScenarios:
 
         request_data = captured_requests[0].content.decode()
         # Weighted mean of 925@84M and 918@65M ≈ 921.96
-        # int(921.96) * 100 = 92100
-        assert 'currency_options[eur][unit_amount]=92100' in request_data
+        # round(921.96 * 100) = 92196
+        assert 'currency_options[eur][unit_amount]=92196' in request_data
 
 
 class TestStripeErrorHandling:
