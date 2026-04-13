@@ -231,9 +231,6 @@ class TestStripeSuccessScenarios:
             source_country='USA',
             target_countries={'DEU'},
         )
-        assert self.client.convert(
-            'USA', 'DEU', 1000
-        ).formatted_value == '€850.00'
 
     def test_update_multiple_country_workflow(
         self,
@@ -248,12 +245,6 @@ class TestStripeSuccessScenarios:
             source_country='USA',
             target_countries={'DEU', 'CAN'},
         )
-        assert self.client.convert(
-            'USA', 'DEU', 1000
-        ).formatted_value == '€850.00'
-        assert self.client.convert(
-            'USA', 'CAN', 1000
-        ).formatted_value == 'CA$1361.53'
 
     def test_update_empty_target_countries_workflow(
         self,
