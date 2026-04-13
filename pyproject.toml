@@ -29,6 +29,7 @@ lint = [
 test = [
   "pytest>=9.0.2",
   "respx>=0.22.0",
+  "stripe[async]>=15.0.1",
 ]
 
 [build-system]
