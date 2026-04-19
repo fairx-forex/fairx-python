@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
@@ -57,8 +58,7 @@ def resolve_amounts(
     amounts: list[CountryAmount],
     strategy: CurrencyResolutionStrategy = 'highest',
 ) -> float:
-    """Collapse multiple per-country amounts into a single value
-    using the given resolution strategy."""
+    """Collapse per-country amounts into a single value using the strategy."""
     if len(amounts) == 1:
         return amounts[0].amount
 
@@ -70,32 +70,33 @@ def resolve_amounts(
         return min(values)
     if strategy == 'median':
         return median(values)
-
     # population_weighted_mean
-    pop_map = _load_country_population_map()
-    weighted_sum = 0.0
-    total_pop = 0
-    for a in amounts:
-        pop = pop_map.get(a.country.upper(), 0)
-        weighted_sum += a.amount * pop
-        total_pop += pop
+    if strategy == 'population_weighted_mean':
+        pop_map = _load_country_population_map()
+        weighted_sum = 0.0
+        total_pop = 0
+        for a in amounts:
+            pop = pop_map.get(a.country.upper(), 0)
+            weighted_sum += a.amount * pop
+            total_pop += pop
 
-    if total_pop == 0:
-        return median(values)
+        if total_pop == 0:
+            return median(values)
 
-    return weighted_sum / total_pop
+        return weighted_sum / total_pop
+    msg = f'Unknown strategy: {strategy}'
+    raise ValueError(msg)
 
 
 def format_amount_for_stripe(amount: float, currency: str) -> int:
-    """
-    Convert a raw conversion amount to Stripe's smallest currency
+    """Convert a raw conversion amount to Stripe's smallest currency"""
+    decimal_amount = Decimal(str(amount))
 
-    For zero-decimal currencies the amount is rounded directly;
-    for all others it is multiplied by 100 first, then rounded.
-    """
     if currency.lower() in ZERO_DECIMAL_CURRENCIES:
-        return round(amount)
-    return round(amount * 100)
+        return int(decimal_amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+    cents = decimal_amount * 100
+    return int(cents.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def update_multicurrency_prices(
