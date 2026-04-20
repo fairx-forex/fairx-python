@@ -36,6 +36,9 @@ test = [
 requires = ["uv_build>=0.11.3,<0.12.0"]
 build-backend = "uv_build"
 
+[tool.setuptools.package-data]
+fairx = ["country_data_map.json", "country_population_map.json"]
+
 [tool.ruff]
 line-length = 79
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from decimal import ROUND_HALF_UP, Decimal
+from importlib import resources
 from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
@@ -30,16 +31,16 @@ _country_population_map: dict[str, int] | None = None
 def _load_country_data_map() -> dict[str, dict[str, str]]:
     global _country_data_map  # noqa: PLW0603
     if _country_data_map is None:
-        with (_DATA_DIR / 'country_data_map.json').open() as f:
-            _country_data_map = json.load(f)
+        # Load from package data reliably
+        data = resources.files('fairx').joinpath('country_data_map.json').read_text()
+        _country_data_map = json.loads(data)
     return _country_data_map
-
 
 def _load_country_population_map() -> dict[str, int]:
     global _country_population_map  # noqa: PLW0603
     if _country_population_map is None:
-        with (_DATA_DIR / 'country_population_map.json').open() as f:
-            _country_population_map = json.load(f)
+        data = resources.files('fairx').joinpath('country_population_map.json').read_text()
+        _country_population_map = json.loads(data)
     return _country_population_map
 
 
