@@ -11,7 +11,7 @@ from httpx import codes as status_codes
 
 from fairx import exceptions
 from fairx.config import Settings
-from fairx.models import ConvertErrorResponse, ConvertResponse
+from fairx.models import ConvertErrorResponse, ConvertResponse, CurrencyResolutionStrategy
 
 try:
     from fairx import stripe
@@ -45,14 +45,14 @@ class Client:
                     ImportWarning(
                         'Stripe API key provided but package is not installed'
                     ),
+                    category=ImportWarning,
                     stacklevel=2,
                 )
             settings_bundle['stripe_api_key'] = stripe_api_key
         elif _has_stripe:
             warn(
-                ImportWarning(
-                    'Stripe API key not provided but package is installed'
-                ),
+                'Stripe API key not provided but package is installed',
+                category=ImportWarning,
                 stacklevel=2,
             )
 
@@ -111,7 +111,7 @@ class Client:
             new_amount: int,
             source_country: str,
             target_countries: set[str],
-            strategy: str = 'highest',
+            strategy: CurrencyResolutionStrategy = 'highest',
         ) -> None:
             """Self wrapper for stripe update"""
             stripe.update_multicurrency_prices(
