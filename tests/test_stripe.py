@@ -344,7 +344,7 @@ class TestStripeSuccessScenarios:
         )
 
         request_data = captured_requests[0].content.decode()
-        # highest of 925 and 918 is 925 → int(925) * 100 = 92500
+        # highest of 925 and 918 is 925 → 925.0 converted to 92500 in Stripe cents
         assert 'currency_options[eur][unit_amount]=92500' in request_data
         assert 'currency_options[usd][unit_amount]=1000' in request_data
 
