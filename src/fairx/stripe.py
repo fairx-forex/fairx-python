@@ -102,12 +102,18 @@ def format_amount_for_stripe(amount: float, currency: str) -> int:
 def update_multicurrency_prices(
     client: Client,
     price_id: str,
-    new_amount: int,
+    new_amount: float,
     source_country: str,
     target_countries: set[str],
     strategy: CurrencyResolutionStrategy = 'highest',
 ) -> None:
-    """Update Stripe prices for a given product"""
+    """
+    Update Stripe prices for a given product with mutli-currency options.
+
+    Converts the source amount to target currencies using FairX API and updates
+    the Stripe price with currency-specific pricing options. All amounts are
+    automatically converted to Stripe's smallest currency units (cents).
+    """
     stripe.api_key = client.settings.stripe_api_key
     if not stripe.api_key:
         raise ValueError(
@@ -119,7 +125,7 @@ def update_multicurrency_prices(
 
     currency_options: dict[str, dict[str, int]] = {
         source_currency: {
-            'unit_amount': new_amount,
+            'unit_amount': format_amount_for_stripe(new_amount, source_currency),
         }
     }
 

@@ -112,7 +112,7 @@ class Client:
         def stripe_update_multicurrency_prices(
             self,
             price_id: str,
-            new_amount: int,
+            new_amount: float,
             source_country: str,
             target_countries: set[str],
             strategy: CurrencyResolutionStrategy = 'highest',
