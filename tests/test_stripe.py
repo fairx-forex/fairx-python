@@ -102,7 +102,7 @@ class TestCountryToCurrencyCode:
     """Tests for country_to_currency_code utility"""
 
     def test_valid_country_returns_lowercase_currency(self) -> None:
-        """Validate that country code returns correct currency code in lowercase"""
+        """Validate that country code returns currency code in lowercase"""
         assert country_to_currency_code('USA') == 'usd'
 
     def test_valid_country_case_insensitive(self) -> None:
@@ -226,7 +226,10 @@ class TestFormatAmountForStripe:
             CountryAmount(country='FRA', amount=918.0),
         ]
 
-        with pytest.raises(ValueError, match='Unknown strategy: invalid_strategy'):
+        with pytest.raises(
+            ValueError,
+            match='Unknown strategy: invalid_strategy'
+            ):
             resolve_amounts(amounts, strategy='invalid_strategy')
 
 
@@ -313,7 +316,7 @@ class TestStripeSuccessScenarios:
 
         request_data = captured_requests[0].content.decode()
         assert 'currency_options[eur][unit_amount]=85000' in request_data
-        assert 'currency_options[usd][unit_amount]=1000' in request_data
+        assert 'currency_options[usd][unit_amount]=100000' in request_data
 
     def test_overlapping_currency_resolves_to_single_entry(
         self,
@@ -346,7 +349,7 @@ class TestStripeSuccessScenarios:
         request_data = captured_requests[0].content.decode()
         # highest of 925 and 918 is 925 → 925.0 converted to 92500 in Stripe cents
         assert 'currency_options[eur][unit_amount]=92500' in request_data
-        assert 'currency_options[usd][unit_amount]=1000' in request_data
+        assert 'currency_options[usd][unit_amount]=100000' in request_data
 
     def test_population_weighted_mean_strategy(
         self,

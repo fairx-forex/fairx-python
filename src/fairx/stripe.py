@@ -99,7 +99,7 @@ def format_amount_for_stripe(amount: float, currency: str) -> int:
     return int(cents.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
-def update_multicurrency_prices(
+def update_multicurrency_prices(  # noqa: PLR0913
     client: Client,
     price_id: str,
     new_amount: float,
@@ -116,8 +116,8 @@ def update_multicurrency_prices(
     """
     stripe.api_key = client.settings.stripe_api_key
     if not stripe.api_key:
-        raise ValueError(
-            'Stripe API key is not configured.'
+        raise ValueError(  # noqa: TRY003
+            'Stripe API key is not configured.'  # noqa: EM101
         )
     stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
 
