@@ -9,7 +9,7 @@ from httpx import Request, Response
 from fairx import Client
 from fairx.models import CountryAmount, SameCurrencyPolicy
 from fairx.stripe import (
-    ZERO_DECIMAL_CURRENCIES,
+    CURRENCY_EXPONENTS,
     country_to_currency_code,
     format_amount_for_stripe,
     resolve_amounts,
@@ -232,8 +232,13 @@ class TestFormatAmountForStripe:
 
     def test_all_zero_decimal_currencies_recognised(self) -> None:
         """Validate that all zero-decimal currencies are recognised"""
-        for cur in ZERO_DECIMAL_CURRENCIES:
-            assert format_amount_for_stripe(100.0, cur) == 100
+        for cur, exp in CURRENCY_EXPONENTS.items():
+            if exp == 0:
+                assert format_amount_for_stripe(100.0, cur) == 100
+
+    def test_three_decimal_currency_multiplies_by_1000(self) -> None:
+        """Validate that three-decimal currencies are multiplied by 1000"""
+        assert format_amount_for_stripe(3.500, 'kwd') == 3500
 
     def test_sub_unit_value_not_truncated_to_zero(self) -> None:
         """Validate that small sub-unit values are not truncated to zero"""

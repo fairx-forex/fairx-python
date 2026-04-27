@@ -19,10 +19,18 @@ if TYPE_CHECKING:
 
 _DATA_DIR = Path(__file__).parent
 
-ZERO_DECIMAL_CURRENCIES = frozenset({
-    'bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga',
-    'pyg', 'rwf', 'vnd', 'vuv', 'xaf', 'xof', 'xpf',
-})
+# Maps currency codes to their minor-unit exponent (number of decimal places).
+# Most currencies are 2-decimal (e.g. USD → cents); unlisted currencies default to 2.
+# https://docs.stripe.com/currencies#zero-decimal
+# https://docs.stripe.com/currencies#three-decimal
+CURRENCY_EXPONENTS: dict[str, int] = {
+    # Zero-decimal currencies (exponent 0)
+    'bif': 0, 'clp': 0, 'djf': 0, 'gnf': 0, 'jpy': 0,
+    'kmf': 0, 'krw': 0, 'mga': 0, 'pyg': 0, 'rwf': 0,
+    'vnd': 0, 'vuv': 0, 'xaf': 0, 'xof': 0, 'xpf': 0,
+    # Three-decimal currencies (exponent 3)
+    'bhd': 3, 'jod': 3, 'kwd': 3, 'omr': 3, 'tnd': 3,
+}
 
 _country_data_map: dict[str, dict[str, str]] | None = None
 _country_population_map: dict[str, int] | None = None
@@ -90,14 +98,10 @@ def resolve_amounts(
 
 
 def format_amount_for_stripe(amount: float, currency: str) -> int:
-    """Convert a raw conversion amount to Stripe's smallest currency"""
-    decimal_amount = Decimal(str(amount))
-
-    if currency.lower() in ZERO_DECIMAL_CURRENCIES:
-        return int(decimal_amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
-
-    cents = decimal_amount * 100
-    return int(cents.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    """Convert a raw conversion amount to Stripe's smallest currency unit."""
+    exponent = CURRENCY_EXPONENTS.get(currency.lower(), 2)
+    scaled = Decimal(str(amount)) * (Decimal('10') ** exponent)
+    return int(scaled.to_integral_value(rounding=ROUND_HALF_UP))
 
 
 def update_multicurrency_prices(  # noqa: PLR0913
