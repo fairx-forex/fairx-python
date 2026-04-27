@@ -15,6 +15,7 @@ from fairx.models import (
     ConvertErrorResponse,
     ConvertResponse,
     CurrencyResolutionStrategy,
+    SameCurrencyPolicy,
 )
 
 try:
@@ -115,7 +116,8 @@ class Client:
             new_amount: float,
             source_country: str,
             target_countries: set[str],
-            strategy: CurrencyResolutionStrategy = 'highest',
+            currency_resolution_strategy: CurrencyResolutionStrategy = 'population_weighted_mean',
+            same_currency_policy: SameCurrencyPolicy = 'preserve_source',
         ) -> None:
             """Self wrapper for stripe update"""
             stripe.update_multicurrency_prices(
@@ -124,5 +126,6 @@ class Client:
                 new_amount=new_amount,
                 source_country=source_country,
                 target_countries=target_countries,
-                strategy=strategy,
+                currency_resolution_strategy=currency_resolution_strategy,
+                same_currency_policy=same_currency_policy,
             )

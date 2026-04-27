@@ -7,7 +7,7 @@ import stripe
 from httpx import Request, Response
 
 from fairx import Client
-from fairx.models import CountryAmount
+from fairx.models import CountryAmount, SameCurrencyPolicy
 from fairx.stripe import (
     ZERO_DECIMAL_CURRENCIES,
     country_to_currency_code,
@@ -92,6 +92,27 @@ def mock_stripe_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
     ).mock(
         return_value=Response(
             json={'id': 'price_test123', 'object': 'price'},
+            status_code=200,
+        )
+    )
+    return respx_mock
+
+
+@pytest.fixture
+def mock_fairx_api_same_currency(
+    respx_mock: respx.MockRouter,
+) -> respx.MockRouter:
+    """Mock FairX API response for a same-currency collision (USA→ECU, both USD)"""
+    respx_mock.get(
+        'https://api.fairx.forex/api/v1/convert/USA/1000/ECU'
+    ).mock(
+        return_value=Response(
+            json={
+                'success': True,
+                'rawValue': '740.00',
+                'roundedValue': '740.00',
+                'formattedValue': '$740.00',
+            },
             status_code=200,
         )
     )
@@ -343,7 +364,7 @@ class TestStripeSuccessScenarios:
             new_amount=1000,
             source_country='USA',
             target_countries={'DEU', 'FRA'},
-            strategy='highest',
+            currency_resolution_strategy='highest',
         )
 
         request_data = captured_requests[0].content.decode()
@@ -376,13 +397,123 @@ class TestStripeSuccessScenarios:
             new_amount=1000,
             source_country='USA',
             target_countries={'DEU', 'FRA'},
-            strategy='population_weighted_mean',
+            currency_resolution_strategy='population_weighted_mean',
         )
 
         request_data = captured_requests[0].content.decode()
         # Weighted mean of 925@84M and 918@65M ≈ 921.96
         # round(921.96 * 100) = 92196
         assert 'currency_options[eur][unit_amount]=92196' in request_data
+
+class TestSameCurrencyPolicy:
+    """Tests for same-currency collision handling"""
+
+    client: Client
+
+    @pytest.fixture(autouse=True)
+    def setup_client(self) -> None:
+        self.client = Client(
+            api_key='test_fairx_key',
+            stripe_api_key='sk_test_stripe_key',
+        )
+
+    def test_preserve_source_skips_same_currency_target(
+        self,
+        mock_fairx_api_same_currency: respx.MockRouter,
+        mock_stripe_api: respx.MockRouter,
+    ) -> None:
+        """preserve_source: ECU shares USD with USA — source slot is never modified"""
+        captured_requests: list[Request] = []
+
+        def capture_request(request: Request) -> Response:
+            captured_requests.append(request)
+            return Response(
+                json={'id': 'price_test123', 'object': 'price'},
+                status_code=200,
+            )
+
+        mock_stripe_api.post(
+            'https://api.stripe.com/v1/prices/price_test123'
+        ).mock(side_effect=capture_request)
+
+        update_multicurrency_prices(
+            client=self.client,
+            price_id='price_test123',
+            new_amount=1000,
+            source_country='USA',
+            target_countries={'ECU'},
+            same_currency_policy='preserve_source',
+        )
+
+        request_data = captured_requests[0].content.decode()
+        # ECU is skipped — USD slot stays at the original 1000 cents
+        assert 'currency_options[usd][unit_amount]=1000' in request_data
+
+    def test_reprice_source_target_only_reprices_from_target_countries(
+        self,
+        mock_fairx_api_same_currency: respx.MockRouter,
+        mock_stripe_api: respx.MockRouter,
+    ) -> None:
+        """reprice_source_target_only: ECU's FairX rate replaces the USD slot"""
+        captured_requests: list[Request] = []
+
+        def capture_request(request: Request) -> Response:
+            captured_requests.append(request)
+            return Response(
+                json={'id': 'price_test123', 'object': 'price'},
+                status_code=200,
+            )
+
+        mock_stripe_api.post(
+            'https://api.stripe.com/v1/prices/price_test123'
+        ).mock(side_effect=capture_request)
+
+        update_multicurrency_prices(
+            client=self.client,
+            price_id='price_test123',
+            new_amount=1000,
+            source_country='USA',
+            target_countries={'ECU'},
+            same_currency_policy='reprice_source_target_only',
+        )
+
+        request_data = captured_requests[0].content.decode()
+        # ECU FairX result (740.00) → 740 * 100 = 74000 cents
+        assert 'currency_options[usd][unit_amount]=74000' in request_data
+
+    def test_reprice_source_include_source_seeds_pool_with_original_amount(
+        self,
+        mock_fairx_api_same_currency: respx.MockRouter,
+        mock_stripe_api: respx.MockRouter,
+    ) -> None:
+        """reprice_source_include_source: source amount participates in resolution"""
+        captured_requests: list[Request] = []
+
+        def capture_request(request: Request) -> Response:
+            captured_requests.append(request)
+            return Response(
+                json={'id': 'price_test123', 'object': 'price'},
+                status_code=200,
+            )
+
+        mock_stripe_api.post(
+            'https://api.stripe.com/v1/prices/price_test123'
+        ).mock(side_effect=capture_request)
+
+        update_multicurrency_prices(
+            client=self.client,
+            price_id='price_test123',
+            new_amount=1000,
+            source_country='USA',
+            target_countries={'ECU'},
+            same_currency_policy='reprice_source_include_source',
+            currency_resolution_strategy='highest',
+        )
+
+        request_data = captured_requests[0].content.decode()
+        # Pool = [USA: 1000, ECU: 740] — highest = 1000 → 100000 cents
+        assert 'currency_options[usd][unit_amount]=100000' in request_data
+
 
 class TestStripeErrorHandling:
     """Tests for Stripe API error response scenarios"""

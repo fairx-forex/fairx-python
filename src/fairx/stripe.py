@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import stripe
 
-from fairx.models import CountryAmount, CurrencyResolutionStrategy
+from fairx.models import CountryAmount, CurrencyResolutionStrategy, SameCurrencyPolicy
 
 if TYPE_CHECKING:
     from fairx.client import Client
@@ -106,7 +106,8 @@ def update_multicurrency_prices(  # noqa: PLR0913
     new_amount: float,
     source_country: str,
     target_countries: set[str],
-    strategy: CurrencyResolutionStrategy = 'highest',
+    currency_resolution_strategy: CurrencyResolutionStrategy = 'population_weighted_mean',
+    same_currency_policy: SameCurrencyPolicy = 'preserve_source',
 ) -> None:
     """
     Update Stripe prices for a given product with mutli-currency options.
@@ -138,7 +139,21 @@ def update_multicurrency_prices(  # noqa: PLR0913
 
     # Convert and resolve each currency group
     for currency, countries in currency_to_countries.items():
+        # Same-currency collision: one or more target countries share the source currency.
+        if currency == source_currency:
+            if same_currency_policy == 'preserve_source':
+                continue  # Source-currency amount was set above and must not be overwritten.
+            # 'reprice_source_target_only' / 'reprice_source_include_source': fall through.
+
         country_amounts: list[CountryAmount] = []
+
+        # For reprice_source_include_source, seed the pool with the source country's
+        # original amount so it participates in resolution alongside target countries.
+        if currency == source_currency and same_currency_policy == 'reprice_source_include_source':
+            country_amounts.append(
+                CountryAmount(country=source_country, amount=new_amount)
+            )
+
         for country in countries:
             result = client.convert(
                 source_country, country, new_amount
@@ -147,7 +162,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
                 CountryAmount(country=country, amount=result.raw_value)
             )
 
-        resolved = resolve_amounts(country_amounts, strategy)
+        resolved = resolve_amounts(country_amounts, currency_resolution_strategy)
         currency_options[currency] = {
             'unit_amount': format_amount_for_stripe(resolved, currency),
         }
