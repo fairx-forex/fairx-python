@@ -65,7 +65,7 @@ def country_to_currency_code(country_code: str) -> str:
 
 def resolve_amounts(
     amounts: list[CountryAmount],
-    strategy: CurrencyResolutionStrategy = 'highest',
+    strategy: CurrencyResolutionStrategy = 'population_weighted_mean',
 ) -> float:
     """Collapse per-country amounts into a single value using the strategy."""
     if len(amounts) == 1:
