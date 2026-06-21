@@ -193,6 +193,19 @@ class TestResolveAmounts:
         )
         assert result == 200.0  # median fallback
 
+    def test_invalid_strategy_raise_value_error(self) -> None:
+        """Validate that an invalid strategy raises ValueError"""
+        amounts = [
+            CountryAmount(country='DEU', amount=925.0),
+            CountryAmount(country='FRA', amount=918.0),
+        ]
+
+        with pytest.raises(
+            ValueError,
+            match='Unknown strategy: invalid_strategy'
+            ):
+            resolve_amounts(amounts, strategy='invalid_strategy')
+
 class TestStripeInputValidation:
     """Test for input validation that happens before any API calls"""
 
@@ -244,19 +257,6 @@ class TestFormatAmountForStripe:
         """Validate that small sub-unit values are not truncated to zero"""
         # The original bug: int(0.87) * 100 == 0
         assert format_amount_for_stripe(0.87, 'usd') == 87
-
-    def test_invalid_strategy_raise_value_error(self) -> None:
-        """Validate that an invalid strategy raises ValueError"""
-        amounts = [
-            CountryAmount(country='DEU', amount=925.0),
-            CountryAmount(country='FRA', amount=918.0),
-        ]
-
-        with pytest.raises(
-            ValueError,
-            match='Unknown strategy: invalid_strategy'
-            ):
-            resolve_amounts(amounts, strategy='invalid_strategy')
 
 
 class TestStripeSuccessScenarios:
