@@ -1,4 +1,4 @@
-"""Mock FairX API responses for testing"""
+"""Shared FairX API fixtures for test modules."""
 
 import pytest
 import respx

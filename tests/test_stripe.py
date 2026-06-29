@@ -13,6 +13,10 @@ from fairx.stripe import (
     update_multicurrency_prices,
 )
 
+pytest_plugins = [
+    'tests.fairx_test_fixtures',
+    'tests.stripe_test_fixtures',
+]
 
 class TestResolveAmounts:
     """Tests for resolve_amounts strategies"""

@@ -1,4 +1,4 @@
-"""Shared Stripe mock fixtures for testing."""
+"""Shared Stripe test fixtures for Stripe-related tests."""
 
 import pytest
 import stripe
