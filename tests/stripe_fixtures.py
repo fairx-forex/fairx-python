@@ -24,7 +24,9 @@ def configure_stripe_sdk(
     monkeypatch.setattr(stripe, "api_base", "https://api.stripe.com")
 
 @pytest.fixture
-def capture_stripe_modify_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+def capture_stripe_modify_calls(
+    monkeypatch: pytest.MonkeyPatch
+    ) -> list[dict[str, object]]:
     """Capture Stripe price updates so tests can assert on the payload."""
     calls: list[dict[str, object]] = []
 
