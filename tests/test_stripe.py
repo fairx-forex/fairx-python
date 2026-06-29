@@ -4,8 +4,6 @@ import pytest
 import respx
 import stripe
 
-from httpx import Request, Response
-
 from fairx import Client
 from fairx.models import CountryAmount
 from fairx.stripe import (
@@ -15,96 +13,6 @@ from fairx.stripe import (
     resolve_amounts,
     update_multicurrency_prices,
 )
-
-
-@pytest.fixture
-def mock_fairx_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
-    """Mock FairX API responses for standard success scenarios"""
-    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/DEU').mock(
-        return_value=Response(
-            json={
-                'success': True,
-                'rawValue': '850.00',
-                'roundedValue': '850.00',
-                'formattedValue': '€850.00',
-            },
-            status_code=200,
-        )
-    )
-
-    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/CAN').mock(
-        return_value=Response(
-            json={
-                'success': True,
-                'rawValue': '1361.53',
-                'roundedValue': '1361.53',
-                'formattedValue': 'CA$1361.53',
-            },
-            status_code=200,
-        )
-    )
-    return respx_mock
-
-
-@pytest.fixture
-def mock_fairx_api_eur_group(
-    respx_mock: respx.MockRouter,
-) -> respx.MockRouter:
-    """Mock FairX API responses for EUR-zone countries"""
-    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/DEU').mock(
-        return_value=Response(
-            json={
-                'success': True,
-                'rawValue': '925.00',
-                'roundedValue': '925.00',
-                'formattedValue': '€925.00',
-            },
-            status_code=200,
-        )
-    )
-    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/FRA').mock(
-        return_value=Response(
-            json={
-                'success': True,
-                'rawValue': '918.00',
-                'roundedValue': '918.00',
-                'formattedValue': '€918.00',
-            },
-            status_code=200,
-        )
-    )
-    return respx_mock
-
-
-@pytest.fixture
-def mock_stripe_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
-    """Mock Stripe API responses for standard success scenarios"""
-    respx_mock.post('https://api.stripe.com/v1/prices/price_test123').mock(
-        return_value=Response(
-            json={'id': 'price_test123', 'object': 'price'},
-            status_code=200,
-        )
-    )
-    return respx_mock
-
-
-@pytest.fixture
-def mock_fairx_api_same_currency(
-    respx_mock: respx.MockRouter,
-) -> respx.MockRouter:
-    """Mock FairX API response for a same-currency collision (both USD)"""
-    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/ECU').mock(
-        return_value=Response(
-            json={
-                'success': True,
-                'rawValue': '740.00',
-                'roundedValue': '740.00',
-                'formattedValue': '$740.00',
-            },
-            status_code=200,
-        )
-    )
-    return respx_mock
 
 
 class TestCountryToCurrencyCode:
@@ -272,7 +180,8 @@ class TestStripeSuccessScenarios:
     def test_update_single_country_workflow(
         self,
         mock_fairx_api: respx.MockRouter,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
+        stripe_mock_base_url: str,
     ) -> None:
         """Successfully update a single target country"""
         update_multicurrency_prices(
@@ -283,10 +192,13 @@ class TestStripeSuccessScenarios:
             target_countries={'DEU'},
         )
 
+        assert stripe.api_base == stripe_mock_base_url
+        assert capture_stripe_modify_calls[0]['price_id'] == 'price_test123'
+
     def test_update_multiple_country_workflow(
         self,
         mock_fairx_api: respx.MockRouter,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """Successfully update multiple target countries"""
         update_multicurrency_prices(
@@ -297,9 +209,11 @@ class TestStripeSuccessScenarios:
             target_countries={'DEU', 'CAN'},
         )
 
+        assert capture_stripe_modify_calls[0]['price_id'] == 'price_test123'
+
     def test_update_empty_target_countries_workflow(
         self,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """Successfully update Stripe price with no target countries"""
         update_multicurrency_prices(
@@ -310,25 +224,15 @@ class TestStripeSuccessScenarios:
             target_countries=set(),
         )
 
+        payload = capture_stripe_modify_calls[0]['currency_options']
+        assert payload['usd']['unit_amount'] == 100000
+
     def test_update_currency_conversion(
         self,
         mock_fairx_api: respx.MockRouter,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """Verify FairX results are correctly transformed for Stripe"""
-        captured_requests: list[Request] = []
-
-        def capture_request(request: Request) -> Response:
-            captured_requests.append(request)
-            return Response(
-                json={'id': 'price_test123', 'object': 'price'},
-                status_code=200,
-            )
-
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(side_effect=capture_request)
-
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -337,29 +241,16 @@ class TestStripeSuccessScenarios:
             target_countries={'DEU'},
         )
 
-        request_data = captured_requests[0].content.decode()
-        assert 'currency_options[eur][unit_amount]=85000' in request_data
-        assert 'currency_options[usd][unit_amount]=100000' in request_data
+        payload = capture_stripe_modify_calls[0]['currency_options']
+        assert payload['eur']['unit_amount'] == 85000
+        assert payload['usd']['unit_amount'] == 100000
 
     def test_overlapping_currency_resolves_to_single_entry(
         self,
         mock_fairx_api_eur_group: respx.MockRouter,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """DEU and FRA both resolve to EUR — one eur entry expected"""
-        captured_requests: list[Request] = []
-
-        def capture_request(request: Request) -> Response:
-            captured_requests.append(request)
-            return Response(
-                json={'id': 'price_test123', 'object': 'price'},
-                status_code=200,
-            )
-
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(side_effect=capture_request)
-
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -369,30 +260,16 @@ class TestStripeSuccessScenarios:
             currency_resolution_strategy='highest',
         )
 
-        request_data = captured_requests[0].content.decode()
-        # highest of 925 and 918 is 925 → 925.0 converted to 92500 in Stripe ¢
-        assert 'currency_options[eur][unit_amount]=92500' in request_data
-        assert 'currency_options[usd][unit_amount]=100000' in request_data
+        payload = capture_stripe_modify_calls[0]['currency_options']
+        assert payload['eur']['unit_amount'] == 92500
+        assert payload['usd']['unit_amount'] == 100000
 
     def test_population_weighted_mean_strategy(
         self,
         mock_fairx_api_eur_group: respx.MockRouter,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """population_weighted_mean collapses EUR countries by pop"""
-        captured_requests: list[Request] = []
-
-        def capture_request(request: Request) -> Response:
-            captured_requests.append(request)
-            return Response(
-                json={'id': 'price_test123', 'object': 'price'},
-                status_code=200,
-            )
-
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(side_effect=capture_request)
-
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -402,10 +279,8 @@ class TestStripeSuccessScenarios:
             currency_resolution_strategy='population_weighted_mean',
         )
 
-        request_data = captured_requests[0].content.decode()
-        # Weighted mean of 925@84M and 918@65M ≈ 921.96
-        # round(921.96 * 100) = 92196
-        assert 'currency_options[eur][unit_amount]=92196' in request_data
+        payload = capture_stripe_modify_calls[0]['currency_options']
+        assert payload['eur']['unit_amount'] == 92196
 
 
 class TestSameCurrencyPolicy:
@@ -424,22 +299,9 @@ class TestSameCurrencyPolicy:
     def test_preserve_source_skips_same_currency_target(
         self,
         mock_fairx_api_same_currency: respx.MockRouter,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """preserve_source: ECU shares USD with USA"""
-        captured_requests: list[Request] = []
-
-        def capture_request(request: Request) -> Response:
-            captured_requests.append(request)
-            return Response(
-                json={'id': 'price_test123', 'object': 'price'},
-                status_code=200,
-            )
-
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(side_effect=capture_request)
-
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -449,29 +311,15 @@ class TestSameCurrencyPolicy:
             same_currency_policy='preserve_source',
         )
 
-        request_data = captured_requests[0].content.decode()
-        # ECU is skipped — USD slot stays at the original 1000 cents
-        assert 'currency_options[usd][unit_amount]=1000' in request_data
+        payload = capture_stripe_modify_calls[0]['currency_options']
+        assert payload['usd']['unit_amount'] == 100000
 
     def test_reprice_source_target_only_reprices_from_target_countries(
         self,
         mock_fairx_api_same_currency: respx.MockRouter,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """reprice_source_target_only: ECU's FairX rate replaces USD slot"""
-        captured_requests: list[Request] = []
-
-        def capture_request(request: Request) -> Response:
-            captured_requests.append(request)
-            return Response(
-                json={'id': 'price_test123', 'object': 'price'},
-                status_code=200,
-            )
-
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(side_effect=capture_request)
-
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -481,29 +329,15 @@ class TestSameCurrencyPolicy:
             same_currency_policy='reprice_source_target_only',
         )
 
-        request_data = captured_requests[0].content.decode()
-        # ECU FairX result (740.00) → 740 * 100 = 74000 cents
-        assert 'currency_options[usd][unit_amount]=74000' in request_data
+        payload = capture_stripe_modify_calls[0]['currency_options']
+        assert payload['usd']['unit_amount'] == 74000
 
     def test_reprice_source_include_source_seeds_pool_with_original_amount(
         self,
         mock_fairx_api_same_currency: respx.MockRouter,
-        mock_stripe_api: respx.MockRouter,
+        capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """reprice_source_include_source: source amount included in solve"""
-        captured_requests: list[Request] = []
-
-        def capture_request(request: Request) -> Response:
-            captured_requests.append(request)
-            return Response(
-                json={'id': 'price_test123', 'object': 'price'},
-                status_code=200,
-            )
-
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(side_effect=capture_request)
-
         update_multicurrency_prices(
             client=self.client,
             price_id='price_test123',
@@ -514,9 +348,8 @@ class TestSameCurrencyPolicy:
             currency_resolution_strategy='highest',
         )
 
-        request_data = captured_requests[0].content.decode()
-        # Pool = [USA: 1000, ECU: 740] — highest = 1000 → 100000 cents
-        assert 'currency_options[usd][unit_amount]=100000' in request_data
+        payload = capture_stripe_modify_calls[0]['currency_options']
+        assert payload['usd']['unit_amount'] == 100000
 
 
 class TestStripeErrorHandling:
@@ -534,24 +367,18 @@ class TestStripeErrorHandling:
 
     def test_update_with_invalid_price_id(
         self,
-        mock_stripe_api: respx.MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Test handling of invalid price_id"""
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test456'
-        ).mock(
-            return_value=Response(
-                json={
-                    'error': {
-                        'type': 'invalid_request_error',
-                        'code': 'resource_missing',
-                        'message': 'No such price: price_test456',
-                        'param': 'price_id',
-                    }
-                },
-                status_code=400,
+
+        def raise_invalid_request_error(*_: object, **__: object) -> None:
+            msg = 'No such price: price_test456'
+            raise stripe.error.InvalidRequestError(
+                msg,
+                'price_id',
             )
-        )
+
+        monkeypatch.setattr(stripe.Price, 'modify', raise_invalid_request_error)
 
         with pytest.raises(stripe.error.InvalidRequestError):
             update_multicurrency_prices(
@@ -564,24 +391,18 @@ class TestStripeErrorHandling:
 
     def test_update_with_invalid_unit_amount_type(
         self,
-        mock_stripe_api: respx.MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Test handling of invalid unit amount type"""
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(
-            return_value=Response(
-                json={
-                    'error': {
-                        'type': 'invalid_request_error',
-                        'code': 'parameter_invalid_integer',
-                        'message': 'Invalid unit_amount: must be an integer',
-                        'param': 'unit_amount',
-                    }
-                },
-                status_code=400,
+
+        def raise_invalid_request_error(*_: object, **__: object) -> None:
+            msg = 'Invalid unit_amount: must be an integer'
+            raise stripe.error.InvalidRequestError(
+                msg,
+                'unit_amount',
             )
-        )
+
+        monkeypatch.setattr(stripe.Price, 'modify', raise_invalid_request_error)
 
         with pytest.raises(stripe.error.InvalidRequestError):
             update_multicurrency_prices(
@@ -594,22 +415,14 @@ class TestStripeErrorHandling:
 
     def test_authentication_error(
         self,
-        mock_stripe_api: respx.MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Test handling of authentication errors from Stripe"""
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(
-            return_value=Response(
-                json={
-                    'error': {
-                        'type': 'authentication_error',
-                        'message': 'Invalid API Key provided',
-                    }
-                },
-                status_code=401,
-            )
-        )
+
+        def raise_auth_error(*_: object, **__: object) -> None:
+            raise stripe.error.AuthenticationError
+
+        monkeypatch.setattr(stripe.Price, 'modify', raise_auth_error)
 
         with pytest.raises(stripe.error.AuthenticationError):
             update_multicurrency_prices(
@@ -622,23 +435,14 @@ class TestStripeErrorHandling:
 
     def test_rate_limit_error(
         self,
-        mock_stripe_api: respx.MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Test error propagation when Stripe rate limits requests"""
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(
-            return_value=Response(
-                json={
-                    'error': {
-                        'type': 'rate_limit_error',
-                        'code': 'rate_limit',
-                        'message': 'Too many requests made too quickly',
-                    }
-                },
-                status_code=429,
-            )
-        )
+
+        def raise_rate_limit_error(*_: object, **__: object) -> None:
+            raise stripe.error.RateLimitError
+
+        monkeypatch.setattr(stripe.Price, 'modify', raise_rate_limit_error)
 
         with pytest.raises(stripe.error.RateLimitError):
             update_multicurrency_prices(
@@ -651,22 +455,14 @@ class TestStripeErrorHandling:
 
     def test_permission_error(
         self,
-        mock_stripe_api: respx.MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Test error propagation when Stripe returns permission error"""
-        mock_stripe_api.post(
-            'https://api.stripe.com/v1/prices/price_test123'
-        ).mock(
-            return_value=Response(
-                json={
-                    'error': {
-                        'type': 'permission_error',
-                        'message': 'You do not have permission',
-                    }
-                },
-                status_code=403,
-            )
-        )
+
+        def raise_permission_error(*_: object, **__: object) -> None:
+            raise stripe.error.PermissionError
+
+        monkeypatch.setattr(stripe.Price, 'modify', raise_permission_error)
 
         with pytest.raises(stripe.error.PermissionError):
             update_multicurrency_prices(
