@@ -36,9 +36,6 @@ test = [
 requires = ["uv_build>=0.11.3,<0.12.0"]
 build-backend = "uv_build"
 
-[tool.setuptools.package-data]
-fairx = ["country_data_map.json", "country_population_map.json"]
-
 [tool.ruff]
 line-length = 79
 
@@ -86,7 +83,12 @@ runtime-evaluated-base-classes = [
 "tests/**/*.py" = [
   "S101",  # asserts allowed in tests
   "ARG",  # unused arguments are necessary for fixtures
+  "PLR0913",  # mocks can cause many arguments in tests
+  "PLR2004",  # magic numbers are fine in tests
 ]
+
+[tool.setuptools.package-data]
+fairx = ["country_data_map.json", "country_population_map.json"]
 
 [tool.uv]
 default-groups = ["dev", "lint", "test"]
