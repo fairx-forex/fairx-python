@@ -1,4 +1,5 @@
 """Test fixtures that start stripe-mock and configure the stripe SDK"""
+#Move these into stripe_mocks instead!
 
 import pytest
 import stripe
