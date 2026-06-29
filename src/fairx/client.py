@@ -19,7 +19,7 @@ from fairx.models import (
 )
 
 try:
-    from fairx import stripe
+    import stripe
 except ImportError:
     _has_stripe = False
 else:
