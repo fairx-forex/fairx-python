@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import json
-
 from decimal import ROUND_HALF_UP, Decimal
-from importlib import resources
-from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
 
 import stripe
 
+from fairx.country_data import COUNTRY_DATA
 from fairx.models import (
     CountryAmount,
     CurrencyResolutionStrategy,
@@ -20,8 +17,6 @@ from fairx.models import (
 
 if TYPE_CHECKING:
     from fairx.client import Client
-
-_DATA_DIR = Path(__file__).parent
 
 # Maps currency codes to their minor-unit exponent (number of decimal places).
 # Most currencies are 2-decimal (e.g. USD → cents), including all unlisted
@@ -53,43 +48,13 @@ CURRENCY_EXPONENTS: dict[str, int] = {
     'tnd': 3,
 }
 
-_country_data_map: dict[str, dict[str, str]] | None = None
-_country_population_map: dict[str, int] | None = None
-
-
-def _load_country_data_map() -> dict[str, dict[str, str]]:
-    global _country_data_map  # noqa: PLW0603
-    if _country_data_map is None:
-        # Load from package data reliably
-        data = (
-            resources.files('fairx')
-            .joinpath('country_data_map.json')
-            .read_text()
-        )
-        _country_data_map = json.loads(data)
-    return _country_data_map
-
-
-def _load_country_population_map() -> dict[str, int]:
-    global _country_population_map  # noqa: PLW0603
-    if _country_population_map is None:
-        data = (
-            resources.files('fairx')
-            .joinpath('country_population_map.json')
-            .read_text()
-        )
-        _country_population_map = json.loads(data)
-    return _country_population_map
-
 
 def country_to_currency_code(country_code: str) -> str:
     """Map an ISO 3166-1 alpha-3 country code to its ISO 4217 currency code"""
-    data_map = _load_country_data_map()
-    entry = data_map.get(country_code.upper())
-    if entry is None:
+    if country_code.upper() not in COUNTRY_DATA:
         msg = f'Unknown country code: {country_code}'
         raise ValueError(msg)
-    return entry['currency'].lower()
+    return COUNTRY_DATA[country_code.upper()]['currency'].lower()
 
 
 def resolve_amounts(
@@ -110,11 +75,13 @@ def resolve_amounts(
         return median(values)
     # population_weighted_mean
     if strategy == 'population_weighted_mean':
-        pop_map = _load_country_population_map()
         weighted_sum = 0.0
         total_pop = 0
         for a in amounts:
-            pop = pop_map.get(a.country.upper(), 0)
+            pop = COUNTRY_DATA.get(
+                a.country.upper(),
+                {'population': 0},
+            )['population']
             weighted_sum += a.amount * pop
             total_pop += pop
 
