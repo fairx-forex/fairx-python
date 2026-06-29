@@ -1,5 +1,9 @@
 """Shared Stripe test fixtures for Stripe-related tests."""
 
+import shutil
+import subprocess
+import time
+
 import pytest
 import stripe
 
@@ -7,7 +11,24 @@ import stripe
 @pytest.fixture(scope='session')
 def stripe_mock_base_url() -> str:
     """Return the base URL for stripe-mock"""
-    # start stripe-mock here
+    docker_path = shutil.which("docker")
+    if docker_path is None:
+        pytest.skip("Docker is not installed, skipping stripe-mock tests.")
+
+    subprocess.Popen(  # noqa: S603
+        [
+            docker_path,
+            'run',
+            '--rm',
+            '-it',
+            '-p',
+            '12111:12111',
+            'stripe/stripe-mock:latest'
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    time.sleep(2)
     return "http://127.0.0.1:12111"
 
 @pytest.fixture(autouse=True)
