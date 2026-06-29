@@ -364,7 +364,9 @@ class TestStripeErrorHandling:
                 'price_id',
             )
 
-        monkeypatch.setattr(stripe.Price, 'modify', raise_invalid_request_error)
+        monkeypatch.setattr(
+            stripe.Price, 'modify', raise_invalid_request_error
+        )
 
         with pytest.raises(stripe.error.InvalidRequestError):
             update_multicurrency_prices(
@@ -388,7 +390,9 @@ class TestStripeErrorHandling:
                 'unit_amount',
             )
 
-        monkeypatch.setattr(stripe.Price, 'modify', raise_invalid_request_error)
+        monkeypatch.setattr(
+            stripe.Price, 'modify', raise_invalid_request_error
+        )
 
         with pytest.raises(stripe.error.InvalidRequestError):
             update_multicurrency_prices(
@@ -408,7 +412,9 @@ class TestStripeErrorHandling:
         def raise_auth_error(*_: object, **__: object) -> None:
             raise stripe.error.AuthenticationError
 
-        monkeypatch.setattr(stripe.Price, 'modify', raise_auth_error)
+        monkeypatch.setattr(
+            stripe.Price, 'modify', raise_auth_error
+        )
 
         with pytest.raises(stripe.error.AuthenticationError):
             update_multicurrency_prices(
@@ -428,7 +434,9 @@ class TestStripeErrorHandling:
         def raise_rate_limit_error(*_: object, **__: object) -> None:
             raise stripe.error.RateLimitError
 
-        monkeypatch.setattr(stripe.Price, 'modify', raise_rate_limit_error)
+        monkeypatch.setattr(
+            stripe.Price, 'modify', raise_rate_limit_error
+        )
 
         with pytest.raises(stripe.error.RateLimitError):
             update_multicurrency_prices(
@@ -448,7 +456,9 @@ class TestStripeErrorHandling:
         def raise_permission_error(*_: object, **__: object) -> None:
             raise stripe.error.PermissionError
 
-        monkeypatch.setattr(stripe.Price, 'modify', raise_permission_error)
+        monkeypatch.setattr(
+            stripe.Price, 'modify', raise_permission_error
+        )
 
         with pytest.raises(stripe.error.PermissionError):
             update_multicurrency_prices(
