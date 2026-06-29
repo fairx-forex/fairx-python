@@ -75,13 +75,13 @@ def resolve_amounts(
         return median(values)
     # population_weighted_mean
     if strategy == 'population_weighted_mean':
-        pop_map = {
-            code: data['population'] for code, data in COUNTRY_DATA.items()
-        }
         weighted_sum = 0.0
         total_pop = 0
         for a in amounts:
-            pop = pop_map.get(a.country.upper(), 0)
+            pop = COUNTRY_DATA.get(
+                a.country.upper(),
+                {'population': 0},
+            )['population']
             weighted_sum += a.amount * pop
             total_pop += pop
 
