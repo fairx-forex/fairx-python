@@ -45,7 +45,6 @@ quote-style = "single"
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-  "D203",  # Conflicts with D211
   "D212",  # Conflicts with D213
   "D400",
   "D415",
@@ -55,12 +54,10 @@ ignore = [
   "E111",
   "E114",
   "E117",
+  "D203",
   "D206",
   "D300",
-  "Q000",
-  "Q001",
-  "Q002",
-  "Q003",
+  "Q",
   "COM812",
   "COM819",
   "ISC001",
