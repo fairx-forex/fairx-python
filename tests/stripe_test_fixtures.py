@@ -7,7 +7,7 @@ import time
 import pytest
 import stripe
 
-
+# TODO: Instead of calling Docker directly in fixture, do it in test harness. Look at stripe-python repo tests. 
 @pytest.fixture(scope='session')
 def stripe_mock_base_url() -> str:
     """Return the base URL for stripe-mock"""
