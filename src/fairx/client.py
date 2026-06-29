@@ -54,14 +54,16 @@ class Client:
                     stacklevel=2,
                 )
             settings_bundle['stripe_api_key'] = stripe_api_key
-        elif _has_stripe:
+
+        self.settings = Settings.model_validate(settings_bundle)
+
+        if not self.settings.stripe_api_key and _has_stripe:
             warn(
                 'Stripe API key not provided but package is installed',
                 category=ImportWarning,
                 stacklevel=2,
             )
 
-        self.settings = Settings.model_validate(settings_bundle)
         self.http_client = HTTPXClient(
             base_url=str(self.settings.fairx_url),
             headers={'fairx-api-key': self.settings.fairx_api_key},
