@@ -7,7 +7,7 @@ import stripe
 from httpx import Request, Response
 
 from fairx import Client
-from fairx.models import CountryAmount, SameCurrencyPolicy
+from fairx.models import CountryAmount
 from fairx.stripe import (
     CURRENCY_EXPONENTS,
     country_to_currency_code,
@@ -20,9 +20,7 @@ from fairx.stripe import (
 @pytest.fixture
 def mock_fairx_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
     """Mock FairX API responses for standard success scenarios"""
-    respx_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/DEU'
-    ).mock(
+    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/DEU').mock(
         return_value=Response(
             json={
                 'success': True,
@@ -34,9 +32,7 @@ def mock_fairx_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
         )
     )
 
-    respx_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/CAN'
-    ).mock(
+    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/CAN').mock(
         return_value=Response(
             json={
                 'success': True,
@@ -55,9 +51,7 @@ def mock_fairx_api_eur_group(
     respx_mock: respx.MockRouter,
 ) -> respx.MockRouter:
     """Mock FairX API responses for EUR-zone countries"""
-    respx_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/DEU'
-    ).mock(
+    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/DEU').mock(
         return_value=Response(
             json={
                 'success': True,
@@ -68,9 +62,7 @@ def mock_fairx_api_eur_group(
             status_code=200,
         )
     )
-    respx_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/FRA'
-    ).mock(
+    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/FRA').mock(
         return_value=Response(
             json={
                 'success': True,
@@ -87,9 +79,7 @@ def mock_fairx_api_eur_group(
 @pytest.fixture
 def mock_stripe_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
     """Mock Stripe API responses for standard success scenarios"""
-    respx_mock.post(
-        'https://api.stripe.com/v1/prices/price_test123'
-    ).mock(
+    respx_mock.post('https://api.stripe.com/v1/prices/price_test123').mock(
         return_value=Response(
             json={'id': 'price_test123', 'object': 'price'},
             status_code=200,
@@ -102,10 +92,8 @@ def mock_stripe_api(respx_mock: respx.MockRouter) -> respx.MockRouter:
 def mock_fairx_api_same_currency(
     respx_mock: respx.MockRouter,
 ) -> respx.MockRouter:
-    """Mock FairX API response for a same-currency collision (USA→ECU, both USD)"""
-    respx_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/ECU'
-    ).mock(
+    """Mock FairX API response for a same-currency collision (both USD)"""
+    respx_mock.get('https://api.fairx.forex/api/v1/convert/USA/1000/ECU').mock(
         return_value=Response(
             json={
                 'success': True,
@@ -170,7 +158,12 @@ class TestResolveAmounts:
         assert resolve_amounts(amounts, 'median') == 925.0
 
     def test_population_weighted_mean_strategy(self) -> None:
-        """Validate that 'population_weighted_mean' strategy returns the pop-weighted mean"""
+        """
+        Test weighted mean strategy with countries that have population data
+
+        Validate that 'population_weighted_mean' strategy returns the
+        population-weighted mean correctly
+        """
         amounts = [
             CountryAmount(country='DEU', amount=925.0),
             CountryAmount(country='FRA', amount=918.0),
@@ -182,15 +175,18 @@ class TestResolveAmounts:
     def test_population_weighted_mean_falls_back_to_median(
         self,
     ) -> None:
-        """Validate that 'population_weighted_mean' falls back to median if pop data missing"""
+        """
+        Test weighted mean strategy with countries that have no population data
+
+        Validate that 'population_weighted_mean' falls back to median if
+        population data is missing
+        """
         amounts = [
             CountryAmount(country='ZZ1', amount=100.0),
             CountryAmount(country='ZZ2', amount=200.0),
             CountryAmount(country='ZZ3', amount=300.0),
         ]
-        result = resolve_amounts(
-            amounts, 'population_weighted_mean'
-        )
+        result = resolve_amounts(amounts, 'population_weighted_mean')
         assert result == 200.0  # median fallback
 
     def test_invalid_strategy_raise_value_error(self) -> None:
@@ -201,20 +197,21 @@ class TestResolveAmounts:
         ]
 
         with pytest.raises(
-            ValueError,
-            match='Unknown strategy: invalid_strategy'
-            ):
+            ValueError, match='Unknown strategy: invalid_strategy'
+        ):
             resolve_amounts(amounts, strategy='invalid_strategy')
+
 
 class TestStripeInputValidation:
     """Test for input validation that happens before any API calls"""
 
     def test_update_without_stripe_api_key(self) -> None:
         """Test that missing Stripe API key raises ValueError"""
-        client_without_stripe = Client(
-            api_key='test_fairx_key')
+        client_without_stripe = Client(api_key='test_fairx_key')
 
-        with pytest.raises(ValueError, match='Stripe API key is not configured'):
+        with pytest.raises(
+            ValueError, match='Stripe API key is not configured'
+        ):
             update_multicurrency_prices(
                 client=client_without_stripe,
                 price_id='price_test123',
@@ -228,7 +225,7 @@ class TestFormatAmountForStripe:
     """Tests for format_amount_for_stripe conversion"""
 
     def test_standard_currency_multiplies_by_100(self) -> None:
-        """Validate that standard currencies are multiplied by 100 and rounded"""
+        """Validate that standard currencies are multiplied by 100 and round"""
         assert format_amount_for_stripe(1361.53, 'cad') == 136153
 
     def test_standard_currency_rounds_half_up(self) -> None:
@@ -373,7 +370,7 @@ class TestStripeSuccessScenarios:
         )
 
         request_data = captured_requests[0].content.decode()
-        # highest of 925 and 918 is 925 → 925.0 converted to 92500 in Stripe cents
+        # highest of 925 and 918 is 925 → 925.0 converted to 92500 in Stripe ¢
         assert 'currency_options[eur][unit_amount]=92500' in request_data
         assert 'currency_options[usd][unit_amount]=100000' in request_data
 
@@ -410,6 +407,7 @@ class TestStripeSuccessScenarios:
         # round(921.96 * 100) = 92196
         assert 'currency_options[eur][unit_amount]=92196' in request_data
 
+
 class TestSameCurrencyPolicy:
     """Tests for same-currency collision handling"""
 
@@ -417,6 +415,7 @@ class TestSameCurrencyPolicy:
 
     @pytest.fixture(autouse=True)
     def setup_client(self) -> None:
+        """Create a client instance for tests"""
         self.client = Client(
             api_key='test_fairx_key',
             stripe_api_key='sk_test_stripe_key',
@@ -427,7 +426,7 @@ class TestSameCurrencyPolicy:
         mock_fairx_api_same_currency: respx.MockRouter,
         mock_stripe_api: respx.MockRouter,
     ) -> None:
-        """preserve_source: ECU shares USD with USA — source slot is never modified"""
+        """preserve_source: ECU shares USD with USA"""
         captured_requests: list[Request] = []
 
         def capture_request(request: Request) -> Response:
@@ -459,7 +458,7 @@ class TestSameCurrencyPolicy:
         mock_fairx_api_same_currency: respx.MockRouter,
         mock_stripe_api: respx.MockRouter,
     ) -> None:
-        """reprice_source_target_only: ECU's FairX rate replaces the USD slot"""
+        """reprice_source_target_only: ECU's FairX rate replaces USD slot"""
         captured_requests: list[Request] = []
 
         def capture_request(request: Request) -> Response:
@@ -491,7 +490,7 @@ class TestSameCurrencyPolicy:
         mock_fairx_api_same_currency: respx.MockRouter,
         mock_stripe_api: respx.MockRouter,
     ) -> None:
-        """reprice_source_include_source: source amount participates in resolution"""
+        """reprice_source_include_source: source amount included in solve"""
         captured_requests: list[Request] = []
 
         def capture_request(request: Request) -> Response:
@@ -576,8 +575,7 @@ class TestStripeErrorHandling:
                     'error': {
                         'type': 'invalid_request_error',
                         'code': 'parameter_invalid_integer',
-                        'message':
-                            'Invalid unit_amount: must be an integer',
+                        'message': 'Invalid unit_amount: must be an integer',
                         'param': 'unit_amount',
                     }
                 },
@@ -635,8 +633,7 @@ class TestStripeErrorHandling:
                     'error': {
                         'type': 'rate_limit_error',
                         'code': 'rate_limit',
-                        'message':
-                            'Too many requests made too quickly',
+                        'message': 'Too many requests made too quickly',
                     }
                 },
                 status_code=429,

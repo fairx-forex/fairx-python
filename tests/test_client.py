@@ -82,7 +82,9 @@ class TestClientMethods:
                 status_code=200,
             )
         )
-        assert self.client.convert('USA', 'GBR', 100).formatted_value == '£75.00'
+        assert (
+            self.client.convert('USA', 'GBR', 100).formatted_value == '£75.00'
+        )
 
     def test_convert_with_missing_api_key(
         self,
