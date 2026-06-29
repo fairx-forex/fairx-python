@@ -84,8 +84,5 @@ runtime-evaluated-base-classes = [
   "PLR2004",  # magic numbers are fine in tests
 ]
 
-[tool.setuptools.package-data]
-fairx = ["country_data_map.json", "country_population_map.json"]
-
 [tool.uv]
 default-groups = ["dev", "lint", "test"]
