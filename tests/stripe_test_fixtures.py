@@ -11,6 +11,7 @@ def configure_stripe_sdk(
     """Reset Stripe SDK globals used by unit tests."""
     monkeypatch.setattr(stripe, 'default_http_client', None)
 
+
 @pytest.fixture
 def capture_stripe_modify_calls(
     monkeypatch: pytest.MonkeyPatch,

@@ -114,13 +114,13 @@ class Client:
 
     if _has_stripe:
 
-        def stripe_update_multicurrency_prices(
+        def stripe_update_multicurrency_prices(  # noqa: PLR0913
             self,
             price_id: str,
             new_amount: float,
             source_country: str,
             target_countries: set[str],
-            currency_resolution_strategy: CurrencyResolutionStrategy = 'population_weighted_mean',
+            currency_resolution_strategy: CurrencyResolutionStrategy = 'population_weighted_mean',  # noqa: E501
             same_currency_policy: SameCurrencyPolicy = 'preserve_source',
         ) -> None:
             """Self wrapper for stripe update"""
