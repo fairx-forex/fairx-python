@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from warnings import warn
 
-from httpx import Client as HTTPXClient
-from httpx import HTTPStatusError
-from httpx import codes as status_codes
+from niquests import HTTPError
+from niquests import Session as NiquestsSession
+from niquests import codes as status_codes
 
 from fairx import exceptions
 from fairx.config import Settings
@@ -33,7 +33,7 @@ class Client:
     """FairX API Client"""
 
     settings: Settings
-    http_client: HTTPXClient
+    http_client: NiquestsSession
 
     def __init__(
         self,
@@ -64,7 +64,7 @@ class Client:
                 stacklevel=2,
             )
 
-        self.http_client = HTTPXClient(
+        self.http_client = NiquestsSession(
             base_url=str(self.settings.fairx_url),
             headers={'fairx-api-key': self.settings.fairx_api_key},
         )
@@ -85,24 +85,26 @@ class Client:
         try:
             response.raise_for_status()
             return ConvertResponse.model_validate(response.json())
-        except HTTPStatusError as e:
+        except HTTPError as e:
+            if e.response is None:
+                raise
             error_response = ConvertErrorResponse.model_validate(
                 e.response.json()
             )
             status = e.response.status_code
 
-            if status == status_codes.UNAUTHORIZED:
+            if status == status_codes.unauthorized:
                 if error_response.error == 'Missing API key':
                     raise exceptions.MissingApiKeyError from e
                 if error_response.error == 'Invalid API key':
                     raise exceptions.InvalidApiKeyError from e
-            if status == status_codes.PAYMENT_REQUIRED:
+            if status == status_codes.payment_required:
                 raise exceptions.ExpiredApiKeyError from e
-            if status == status_codes.TOO_MANY_REQUESTS:
+            if status == status_codes.too_many_requests:
                 raise exceptions.RateLimitExceededError from e
-            if status == status_codes.UNPROCESSABLE_ENTITY:
+            if status == status_codes.unprocessable_entity:
                 raise exceptions.InvalidAmountError from e
-            if status == status_codes.NOT_FOUND:
+            if status == status_codes.not_found:
                 if error_response.error == 'Source country not found':
                     raise exceptions.InvalidSourceCountryError from e
                 if error_response.error == 'Target country not found':
