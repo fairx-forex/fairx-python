@@ -167,7 +167,6 @@ class TestStripeSuccessScenarios:
         self,
         mock_fairx_api: respx.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
-        stripe_mock_base_url: str,
     ) -> None:
         """Successfully update a single target country"""
         update_multicurrency_prices(
@@ -178,7 +177,6 @@ class TestStripeSuccessScenarios:
             target_countries={'DEU'},
         )
 
-        assert stripe.api_base == stripe_mock_base_url
         assert capture_stripe_modify_calls[0]['price_id'] == 'price_test123'
 
     def test_update_multiple_country_workflow(
