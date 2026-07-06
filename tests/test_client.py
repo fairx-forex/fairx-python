@@ -1,9 +1,8 @@
 """Test the FairX API Client"""
 
+import niquests_mock
 import pytest
-import respx
 
-from httpx import Response
 from pydantic import ValidationError
 
 from fairx import Client, exceptions
@@ -66,21 +65,19 @@ class TestClientMethods:
 
     def test_convert_with_valid_input(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
     ) -> None:
         """Validate that valid input returns a proper ConvertResponse"""
-        respx_mock.get(
+        mock_fairx_api.get(
             f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
-        ).mock(
-            return_value=Response(
-                json={
-                    'success': True,
-                    'rawValue': '75.26',
-                    'roundedValue': '75.00',
-                    'formattedValue': '£75.00',
-                },
-                status_code=200,
-            )
+        ).respond(
+            json={
+                'success': True,
+                'rawValue': '75.26',
+                'roundedValue': '75.00',
+                'formattedValue': '£75.00',
+            },
+            status_code=200,
         )
         assert (
             self.client.convert('USA', 'GBR', 100).formatted_value == '£75.00'
@@ -88,83 +85,73 @@ class TestClientMethods:
 
     def test_convert_with_missing_api_key(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
     ) -> None:
         """Validate that missing API key raises MissingApiKeyError"""
-        respx_mock.get(
+        mock_fairx_api.get(
             f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
-        ).mock(
-            return_value=Response(
-                json={'success': False, 'error': 'Missing API key'},
-                status_code=401,
-            )
+        ).respond(
+            json={'success': False, 'error': 'Missing API key'},
+            status_code=401,
         )
         with pytest.raises(exceptions.MissingApiKeyError):
             self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_invalid_api_key(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
     ) -> None:
         """Validate that invalid API key raises InvalidApiKeyError"""
-        respx_mock.get(
+        mock_fairx_api.get(
             f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
-        ).mock(
-            return_value=Response(
-                json={'success': False, 'error': 'Invalid API key'},
-                status_code=401,
-            )
+        ).respond(
+            json={'success': False, 'error': 'Invalid API key'},
+            status_code=401,
         )
         with pytest.raises(exceptions.InvalidApiKeyError):
             self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_expired_api_key(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
     ) -> None:
         """Validate that expired API key raises ExpiredApiKeyError"""
-        respx_mock.get(
+        mock_fairx_api.get(
             f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
-        ).mock(
-            return_value=Response(
-                json={'success': False, 'error': 'Expired API key'},
-                status_code=402,
-            )
+        ).respond(
+            json={'success': False, 'error': 'Expired API key'},
+            status_code=402,
         )
         with pytest.raises(exceptions.ExpiredApiKeyError):
             self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_rate_limit_exceeded(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
     ) -> None:
         """Validate that rate limit exceeded raises RateLimitExceededError"""
-        respx_mock.get(
+        mock_fairx_api.get(
             f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
-        ).mock(
-            return_value=Response(
-                json={'success': False, 'error': 'Rate limit exceeded'},
-                status_code=429,
-            )
+        ).respond(
+            json={'success': False, 'error': 'Rate limit exceeded'},
+            status_code=429,
         )
         with pytest.raises(exceptions.RateLimitExceededError):
             self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_invalid_amount(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
     ) -> None:
         """Validate that invalid amount raises InvalidAmountError from API"""
         # Although the client-side validation should catch negative and zero
         # amounts, this test simulates a server-side validation error for
         # completeness, faking the response for a valid positive amount.
-        respx_mock.get(
+        mock_fairx_api.get(
             f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
-        ).mock(
-            return_value=Response(
-                json={'success': False, 'error': 'Invalid amount'},
-                status_code=422,
-            )
+        ).respond(
+            json={'success': False, 'error': 'Invalid amount'},
+            status_code=422,
         )
         with pytest.raises(exceptions.InvalidAmountError):
             # This is a server-side validation error, so we use a valid
@@ -173,32 +160,28 @@ class TestClientMethods:
 
     def test_convert_with_invalid_source_country(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
     ) -> None:
         """Validate invalid source country raises InvalidSourceCountryError"""
-        respx_mock.get(
+        mock_fairx_api.get(
             f'{self.client.settings.fairx_url}api/v1/convert/XXXX/100/GBR',
-        ).mock(
-            return_value=Response(
-                json={'success': False, 'error': 'Source country not found'},
-                status_code=404,
-            )
+        ).respond(
+            json={'success': False, 'error': 'Source country not found'},
+            status_code=404,
         )
         with pytest.raises(exceptions.InvalidSourceCountryError):
             self.client.convert('XXX', 'GBR', 100)
 
     def test_convert_with_invalid_target_country(
         self,
-        respx_mock: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
     ) -> None:
         """Validate invalid target country raises InvalidTargetCountryError"""
-        respx_mock.get(
+        mock_fairx_api.get(
             f'{self.client.settings.fairx_url}api/v1/convert/USA/100/XXX',
-        ).mock(
-            return_value=Response(
-                json={'success': False, 'error': 'Target country not found'},
-                status_code=404,
-            )
+        ).respond(
+            json={'success': False, 'error': 'Target country not found'},
+            status_code=404,
         )
         with pytest.raises(exceptions.InvalidTargetCountryError):
             self.client.convert('USA', 'XXX', 100)
