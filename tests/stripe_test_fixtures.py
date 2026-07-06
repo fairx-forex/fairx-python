@@ -8,9 +8,8 @@ import stripe
 def configure_stripe_sdk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Configure Stripe SDK globals for unit tests without stripe-mock."""
-    monkeypatch.setattr(stripe, 'api_key', 'sk_test_123')
-    monkeypatch.setattr(stripe, 'api_base', 'https://api.stripe.com')
+    """Reset Stripe SDK globals used by unit tests."""
+    monkeypatch.setattr(stripe, 'default_http_client', None)
 
 @pytest.fixture
 def capture_stripe_modify_calls(
