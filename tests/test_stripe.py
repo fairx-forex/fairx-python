@@ -1,7 +1,7 @@
 """Unit Testing Stripe API Responses with mocked APIs"""
 
+import niquests_mock
 import pytest
-import respx
 import stripe
 
 from fairx import Client
@@ -17,6 +17,7 @@ pytest_plugins = [
     'tests.fairx_test_fixtures',
     'tests.stripe_test_fixtures',
 ]
+
 
 class TestResolveAmounts:
     """Tests for resolve_amounts strategies"""
@@ -165,7 +166,7 @@ class TestStripeSuccessScenarios:
 
     def test_update_single_country_workflow(
         self,
-        mock_fairx_api: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """Successfully update a single target country"""
@@ -181,7 +182,7 @@ class TestStripeSuccessScenarios:
 
     def test_update_multiple_country_workflow(
         self,
-        mock_fairx_api: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """Successfully update multiple target countries"""
@@ -213,7 +214,7 @@ class TestStripeSuccessScenarios:
 
     def test_update_currency_conversion(
         self,
-        mock_fairx_api: respx.MockRouter,
+        mock_fairx_api: niquests_mock.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """Verify FairX results are correctly transformed for Stripe"""
@@ -231,7 +232,7 @@ class TestStripeSuccessScenarios:
 
     def test_overlapping_currency_resolves_to_single_entry(
         self,
-        mock_fairx_api_eur_group: respx.MockRouter,
+        mock_fairx_api_eur_group: niquests_mock.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """DEU and FRA both resolve to EUR — one eur entry expected"""
@@ -250,7 +251,7 @@ class TestStripeSuccessScenarios:
 
     def test_population_weighted_mean_strategy(
         self,
-        mock_fairx_api_eur_group: respx.MockRouter,
+        mock_fairx_api_eur_group: niquests_mock.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """population_weighted_mean collapses EUR countries by pop"""
@@ -282,7 +283,7 @@ class TestSameCurrencyPolicy:
 
     def test_preserve_source_skips_same_currency_target(
         self,
-        mock_fairx_api_same_currency: respx.MockRouter,
+        mock_fairx_api_same_currency: niquests_mock.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """preserve_source: ECU shares USD with USA"""
@@ -300,7 +301,7 @@ class TestSameCurrencyPolicy:
 
     def test_reprice_source_target_only_reprices_from_target_countries(
         self,
-        mock_fairx_api_same_currency: respx.MockRouter,
+        mock_fairx_api_same_currency: niquests_mock.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """reprice_source_target_only: ECU's FairX rate replaces USD slot"""
@@ -318,7 +319,7 @@ class TestSameCurrencyPolicy:
 
     def test_reprice_source_include_source_seeds_pool_with_original_amount(
         self,
-        mock_fairx_api_same_currency: respx.MockRouter,
+        mock_fairx_api_same_currency: niquests_mock.MockRouter,
         capture_stripe_modify_calls: list[dict[str, object]],
     ) -> None:
         """reprice_source_include_source: source amount included in solve"""
@@ -410,9 +411,7 @@ class TestStripeErrorHandling:
         def raise_auth_error(*_: object, **__: object) -> None:
             raise stripe.error.AuthenticationError
 
-        monkeypatch.setattr(
-            stripe.Price, 'modify', raise_auth_error
-        )
+        monkeypatch.setattr(stripe.Price, 'modify', raise_auth_error)
 
         with pytest.raises(stripe.error.AuthenticationError):
             update_multicurrency_prices(
@@ -432,9 +431,7 @@ class TestStripeErrorHandling:
         def raise_rate_limit_error(*_: object, **__: object) -> None:
             raise stripe.error.RateLimitError
 
-        monkeypatch.setattr(
-            stripe.Price, 'modify', raise_rate_limit_error
-        )
+        monkeypatch.setattr(stripe.Price, 'modify', raise_rate_limit_error)
 
         with pytest.raises(stripe.error.RateLimitError):
             update_multicurrency_prices(
@@ -454,9 +451,7 @@ class TestStripeErrorHandling:
         def raise_permission_error(*_: object, **__: object) -> None:
             raise stripe.error.PermissionError
 
-        monkeypatch.setattr(
-            stripe.Price, 'modify', raise_permission_error
-        )
+        monkeypatch.setattr(stripe.Price, 'modify', raise_permission_error)
 
         with pytest.raises(stripe.error.PermissionError):
             update_multicurrency_prices(

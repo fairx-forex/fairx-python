@@ -10,7 +10,7 @@ authors = [
   { name = "Serena Choi", email = "serena@fairx.forex" },
 ]
 dependencies = [
-  "httpx>=0.28.1",
+  "niquests>=3.20.0",
   "pydantic-settings>=2.13.1",
 ]
 
@@ -27,8 +27,8 @@ lint = [
   "ruff>=0.15.9",
 ]
 test = [
+  "niquests-mock>=0.4.0",
   "pytest>=9.0.2",
-  "respx>=0.22.0",
   "stripe[async]>=15.0.1",
 ]
 
