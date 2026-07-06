@@ -20,6 +20,8 @@ from fairx.models import (
 
 try:
     import stripe
+
+    from fairx import stripe as stripe_module
 except ImportError:
     _has_stripe = False
 else:
@@ -124,7 +126,7 @@ class Client:
             same_currency_policy: SameCurrencyPolicy = 'preserve_source',
         ) -> None:
             """Self wrapper for stripe update"""
-            stripe.update_multicurrency_prices(
+            stripe_module.update_multicurrency_prices(
                 client=self,
                 price_id=price_id,
                 new_amount=new_amount,
