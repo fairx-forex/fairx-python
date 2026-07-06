@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from typing import TYPE_CHECKING
 from warnings import warn
 
@@ -18,14 +19,10 @@ from fairx.models import (
     SameCurrencyPolicy,
 )
 
-try:
-    import stripe
+_has_stripe = find_spec('stripe') is not None
 
-    from fairx import stripe as stripe_module
-except ImportError:
-    _has_stripe = False
-else:
-    _has_stripe = True
+if _has_stripe:
+    from fairx import stripe
 
 if TYPE_CHECKING:
     from pydantic.types import PositiveFloat
@@ -126,7 +123,7 @@ class Client:
             same_currency_policy: SameCurrencyPolicy = 'preserve_source',
         ) -> None:
             """Self wrapper for stripe update"""
-            stripe_module.update_multicurrency_prices(
+            stripe.update_multicurrency_prices(
                 client=self,
                 price_id=price_id,
                 new_amount=new_amount,
