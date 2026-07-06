@@ -113,6 +113,26 @@ class Client:
 
     if _has_stripe:
 
+        def stripe_create_transaction(
+            self,
+            price_id: str,
+            amount: PositiveFloat,
+            source_country: str,
+            transaction_country: str,
+        ) -> None:
+            """Self wrapper for stripe create_transaction"""
+            transaction_amount = self.convert(
+                source_country=source_country,
+                target_country=transaction_country,
+                amount=amount,
+            ).rounded_value
+            stripe.create_transaction(
+                client=self,
+                price_id=price_id,
+                amount=transaction_amount,
+                transaction_country=transaction_country,
+            )
+
         def stripe_update_multicurrency_prices(  # noqa: PLR0913
             self,
             price_id: str,
