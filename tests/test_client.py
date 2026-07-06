@@ -55,13 +55,13 @@ class TestClientMethods:
     def test_convert_with_negative_amount(self) -> None:
         """Validate that negative amounts raise InvalidAmountError"""
         with pytest.raises(exceptions.InvalidAmountError) as exc_info:
-            self.client.convert('US', 'GB', -100.0)
+            self.client.convert('USA', 'GBR', -100.0)
         assert str(exc_info.value) == 'Amount must be positive'
 
     def test_convert_with_zero_amount(self) -> None:
         """Validate that zero amounts raise InvalidAmountError"""
         with pytest.raises(exceptions.InvalidAmountError) as exc_info:
-            self.client.convert('US', 'GB', 0.0)
+            self.client.convert('USA', 'GBR', 0.0)
         assert str(exc_info.value) == 'Amount must be positive'
 
     def test_convert_with_valid_input(
@@ -70,7 +70,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that valid input returns a proper ConvertResponse"""
         respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
+            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
         ).mock(
             return_value=Response(
                 json={
@@ -82,7 +82,9 @@ class TestClientMethods:
                 status_code=200,
             )
         )
-        assert self.client.convert('US', 'GB', 100).formatted_value == '£75.00'
+        assert (
+            self.client.convert('USA', 'GBR', 100).formatted_value == '£75.00'
+        )
 
     def test_convert_with_missing_api_key(
         self,
@@ -90,7 +92,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that missing API key raises MissingApiKeyError"""
         respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
+            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
         ).mock(
             return_value=Response(
                 json={'success': False, 'error': 'Missing API key'},
@@ -98,7 +100,7 @@ class TestClientMethods:
             )
         )
         with pytest.raises(exceptions.MissingApiKeyError):
-            self.client.convert('US', 'GB', 100)
+            self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_invalid_api_key(
         self,
@@ -106,7 +108,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that invalid API key raises InvalidApiKeyError"""
         respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
+            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
         ).mock(
             return_value=Response(
                 json={'success': False, 'error': 'Invalid API key'},
@@ -114,7 +116,7 @@ class TestClientMethods:
             )
         )
         with pytest.raises(exceptions.InvalidApiKeyError):
-            self.client.convert('US', 'GB', 100)
+            self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_expired_api_key(
         self,
@@ -122,7 +124,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that expired API key raises ExpiredApiKeyError"""
         respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
+            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
         ).mock(
             return_value=Response(
                 json={'success': False, 'error': 'Expired API key'},
@@ -130,7 +132,7 @@ class TestClientMethods:
             )
         )
         with pytest.raises(exceptions.ExpiredApiKeyError):
-            self.client.convert('US', 'GB', 100)
+            self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_rate_limit_exceeded(
         self,
@@ -138,7 +140,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that rate limit exceeded raises RateLimitExceededError"""
         respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
+            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
         ).mock(
             return_value=Response(
                 json={'success': False, 'error': 'Rate limit exceeded'},
@@ -146,7 +148,7 @@ class TestClientMethods:
             )
         )
         with pytest.raises(exceptions.RateLimitExceededError):
-            self.client.convert('US', 'GB', 100)
+            self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_invalid_amount(
         self,
@@ -157,7 +159,7 @@ class TestClientMethods:
         # amounts, this test simulates a server-side validation error for
         # completeness, faking the response for a valid positive amount.
         respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/US/100/GB',
+            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
         ).mock(
             return_value=Response(
                 json={'success': False, 'error': 'Invalid amount'},
@@ -167,7 +169,7 @@ class TestClientMethods:
         with pytest.raises(exceptions.InvalidAmountError):
             # This is a server-side validation error, so we use a valid
             # positive amount to reach the API and trigger the error.
-            self.client.convert('US', 'GB', 100)
+            self.client.convert('USA', 'GBR', 100)
 
     def test_convert_with_invalid_source_country(
         self,
@@ -175,7 +177,7 @@ class TestClientMethods:
     ) -> None:
         """Validate invalid source country raises InvalidSourceCountryError"""
         respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/XX/100/GB',
+            f'{self.client.settings.fairx_url}api/v1/convert/XXXX/100/GBR',
         ).mock(
             return_value=Response(
                 json={'success': False, 'error': 'Source country not found'},
@@ -183,7 +185,7 @@ class TestClientMethods:
             )
         )
         with pytest.raises(exceptions.InvalidSourceCountryError):
-            self.client.convert('XX', 'GB', 100)
+            self.client.convert('XXX', 'GBR', 100)
 
     def test_convert_with_invalid_target_country(
         self,
@@ -191,7 +193,7 @@ class TestClientMethods:
     ) -> None:
         """Validate invalid target country raises InvalidTargetCountryError"""
         respx_mock.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/US/100/XX',
+            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/XXX',
         ).mock(
             return_value=Response(
                 json={'success': False, 'error': 'Target country not found'},
@@ -199,4 +201,4 @@ class TestClientMethods:
             )
         )
         with pytest.raises(exceptions.InvalidTargetCountryError):
-            self.client.convert('US', 'XX', 100)
+            self.client.convert('USA', 'XXX', 100)

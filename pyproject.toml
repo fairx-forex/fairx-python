@@ -3,25 +3,38 @@ name = "fairx"
 version = "0.1.0"
 description = "Python SDK for FairX"
 readme = "README.md"
+requires-python = ">=3.10"
 authors = [
-    { name = "Euan Reid", email = "euan@fairx.forex" },
-    { name = "Ronald Filloon", email = "ron@fairx.forex" },
-    { name = "Serena Choi", email = "serena@fairx.forex" },
+  { name = "Euan Reid", email = "euan@fairx.forex" },
+  { name = "Ronald Filloon", email = "ron@fairx.forex" },
+  { name = "Serena Choi", email = "serena@fairx.forex" },
 ]
-requires-python = ">=3.9"
-dependencies = ["httpx>=0.28.1", "pydantic-settings>=2.10.1"]
+dependencies = [
+  "httpx>=0.28.1",
+  "pydantic-settings>=2.13.1",
+]
 
-[build-system]
-requires = ["uv_build>=0.8.11,<0.9.0"]
-build-backend = "uv_build"
+[project.optional-dependencies]
+stripe = [
+  "stripe[async]>=15.0.1",
+]
 
 [dependency-groups]
-dev = ["pre-commit>=4.3.0"]
-lint = ["ruff>=0.12.8"]
-test = ["pytest>=8.4.2", "respx>=0.22.0"]
+dev = [
+  "pre-commit>=4.5.1",
+]
+lint = [
+  "ruff>=0.15.9",
+]
+test = [
+  "pytest>=9.0.2",
+  "respx>=0.22.0",
+  "stripe[async]>=15.0.1",
+]
 
-[tool.uv]
-default-groups = ["dev", "lint", "test"]
+[build-system]
+requires = ["uv_build>=0.11.3,<0.12.0"]
+build-backend = "uv_build"
 
 [tool.ruff]
 line-length = 79
@@ -29,39 +42,47 @@ line-length = 79
 [tool.ruff.format]
 quote-style = "single"
 
-[tool.ruff.lint.isort]
-lines-between-types = 1
-
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-    "D203", # Conflicts with D211
-    "D212", # Conflicts with D213
-    "D400",
-    "D415",
-    # Lint rules handled by the formatter
-    # https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
-    "W191",
-    "E111",
-    "E114",
-    "E117",
-    "D206",
-    "D300",
-    "Q000",
-    "Q001",
-    "Q002",
-    "Q003",
-    "COM812",
-    "COM819",
-    "ISC001",
-    "ISC002",
-    # Deprecated rules
-    # https://docs.astral.sh/ruff/rules/
-    # [None in current release]
+  "D212",  # Conflicts with D213
+  "D400",
+  "D415",
+  # Lint rules handled by the formatter
+  # https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
+  "W191",
+  "E111",
+  "E114",
+  "E117",
+  "D203",
+  "D206",
+  "D300",
+  "Q",
+  "COM812",
+  "COM819",
+  "ISC001",
+  "ISC002",
+  # Deprecated rules
+  # https://docs.astral.sh/ruff/rules/
+  # [None in current release]
 ]
 
-[tool.ruff.per-file-ignores]
-"tests/**/*.py" = [
-    "S101", # asserts allowed in tests
-    "ARG",  # unused arguments are necessary for fixtures
+[tool.ruff.lint.isort]
+lines-between-types = 1
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = [
+  "pydantic.BaseModel",
+  "pydantic_settings.BaseSettings",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+  "S101",  # asserts allowed in tests
+  "ARG",  # unused arguments are necessary for fixtures
+  "PLR0913",  # mocks can cause many arguments in tests
+  "PLR2004",  # magic numbers are fine in tests
+]
+
+[tool.uv]
+default-groups = ["dev", "lint", "test"]

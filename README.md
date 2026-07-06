@@ -1,1 +1,313 @@
 # FairX Python SDK
+
+FairX converts prices between regional markets based on the real buying power of customers in each country; not just exchange rates. This SDK provides a Python client for the FairX API and first-class integrations with payment providers and e-commerce platforms that support multicurrency pricing.
+
+---
+
+## Why this integration exists
+
+Payment providers and e-commerce platforms work with **currency codes** (ISO 4217: `usd`, `eur`, `jpy`). FairX is a pricing engine that works with **country codes** (ISO 3166-1 alpha-3: `USA`, `DEU`, `JPN`). The difference matters: a currency code tells you what denomination to charge in, but it says nothing about whether that amount is fair to the customer paying it.
+
+FairX bridges this gap. When you call `update_multicurrency_prices`, this SDK:
+
+1. Accepts a source country and a set of target countries.
+2. Calls FairX to compute a fair price for each target country, denominated in that country's currency.
+3. Groups target countries by their shared currency, because platforms use currency codes as keys; not country codes.
+4. Resolves each currency group down to a single amount using a configurable strategy.
+5. Passes the resolved amounts to the provider or platform in its expected smallest-unit format (cents, pence, etc.); for example, calling `stripe.Price.modify` for Stripe.
+
+---
+
+## Same-currency collisions
+
+Some target countries share a currency with the source country. For example, the US Dollar (`usd`) is used in the USA, Ecuador, El Salvador, and Panama. If `USA` is your source country and `ECU` is a target, both resolve to `usd`; a **same-currency collision**.
+
+Without a declared policy, the source-currency entry set from your source price would be silently overwritten by ECU's FairX conversion result, repricing your home market without warning.
+
+The `same_currency_policy` parameter controls what happens:
+
+### `preserve_source` *(default)*
+
+Target countries whose currency matches the source currency are skipped entirely. The source-currency price is never modified.
+
+```python
+# USA ($10.00) → DEU (EUR), ECU (USD collision)
+# Result: eur = €9.20, usd = $10.00 (ECU skipped)
+update_multicurrency_prices(
+    client=client,
+    price_id='price_xxx',
+    new_amount=10.00,
+    source_country='USA',
+    target_countries={'DEU', 'ECU'},
+    same_currency_policy='preserve_source',  # default
+)
+```
+
+**Why this is the default:** Repricing the source currency has direct revenue consequences for your home market. A customer setting up multicurrency pricing for the first time should not have their domestic price silently moved by a same-currency foreign market they may not have known was in scope. The default must be safe and predictable. Opting in to source-currency repricing is an explicit, informed decision.
+
+**Trade-off:** Customers in Ecuador, El Salvador, or Panama, for example, will pay the same price as US customers; even if FairX's rate suggests a lower price would be more equitable. This is a deliberate choice to protect your home-market price, at the cost of fairness in same-currency foreign markets. If serving those markets fairly matters to you, use one of the repricing policies below.
+
+**When to use:** When your home-market price is fixed and fair repricing only applies where a distinct currency exists.
+
+---
+
+### `reprice_source_target_only`
+
+FairX conversions are run for the same-currency target countries only. The source country itself is excluded from the pool. The results are resolved to a single amount using `currency_resolution_strategy`, and that amount replaces the source-currency slot.
+
+```python
+# USA ($10.00) → ECU: FairX(USA→ECU) = $7.40
+# Result: usd = $7.40 (derived from ECU alone)
+update_multicurrency_prices(
+    client=client,
+    price_id='price_xxx',
+    new_amount=10.00,
+    source_country='USA',
+    target_countries={'DEU', 'ECU'},
+    same_currency_policy='reprice_source_target_only',
+)
+```
+
+**When to use:** When fair repricing is the explicit goal and you accept that the source-currency price may move. This is the intended FairX behavior for USD zones, where the same-currency targets (Ecuador ~18M, El Salvador ~6M, Panama ~4M) are far smaller than the USA (~335M). If the source country were included in the pool, its population weight would overwhelm all target countries combined and the price would barely move; defeating the purpose.
+
+**Trade-off:** You can make the decision to favor foreign customers (here, US customers) if you accept that your local customers also pay the lower, Ecuador-derived price. This decision is yours, and the defaults are intentional: FairX's position is that no market should be systematically overcharged, and the fairest single price for a shared currency is derived from all markets that use it, whereby excluding the source country itself can be beneficial if there is vast disparity in population or economic strength in countries that share the same currency. The original pricing decision should not anchor the result of the optimized price.
+
+---
+
+### `reprice_source_include_source`
+
+The source country's original amount is added as an extra data point alongside the same-currency target countries. All values are resolved together using `currency_resolution_strategy`.
+
+```python
+# ITA (€10.00) → DEU (EUR), FRA (EUR), ESP (EUR): all EUR collision
+# Pool: ITA €10.00, DEU FairX result, FRA FairX result, ESP FairX result
+# Result: eur weighted by population; Italy (~60M) has proportional voice
+update_multicurrency_prices(
+    client=client,
+    price_id='price_xxx',
+    new_amount=10.00,
+    source_country='ITA',
+    target_countries={'DEU', 'FRA', 'ESP'},
+    same_currency_policy='reprice_source_include_source',
+)
+```
+
+With `population_weighted_mean`, the aggregation pool and its weights look like this:
+
+| Country | Population | Role | Amount in pool |
+|---|---|---|---|
+| Italy *(source)* | ~60M | 23% weight | €10.00 (original) |
+| Germany *(target)* | ~84M | 33% weight | FairX(ITA→DEU) |
+| France *(target)* | ~68M | 26% weight | FairX(ITA→FRA) |
+| Spain *(target)* | ~47M | 18% weight | FairX(ITA→ESP) |
+
+Italy's €10.00 carries ~23% of the total weight; a meaningful voice, not drowned out. The final price blends all four markets in proportion to their size.
+
+**When to use:** When the source country is a comparable peer to same-currency targets and its market should retain proportional influence over the final price. This applies to Eurozone scenarios (where no single country dominates) and CFA franc zones (XAF, XOF). Avoid for USD-source scenarios where the USA (~335M) would account for ~90% of the combined population weight, overwhelming all same-currency targets combined (~30M) and producing a price that barely moves.
+
+**Trade-off:** Slightly more complex to reason about than `reprice_source_target_only`. Because the source country's original price participates in the pool, it can raise the final result compared to using target-country rates alone; which is exactly the point when the source market is a meaningful economic peer.
+
+---
+
+## Real-world same-currency zones
+
+Only three currency zones produce same-currency collisions at meaningful scale. Each has different population dynamics that should inform your policy choice.
+
+### USD; Asymmetric (source dominates)
+
+| Country | Population | Typical role |
+|---|---|---|
+| USA | ~335M | Source |
+| Ecuador | ~18M | Target |
+| El Salvador | ~6M | Target |
+| Panama | ~4M | Target |
+
+The USA accounts for roughly 90% of the combined population. If you use `reprice_source_include_source` with `population_weighted_mean`, the source price so heavily dominates the pool that the final EUR amount barely changes. **Use `reprice_source_target_only`** when your source is USA; the target countries are the entire basis for the repriced amount.
+
+### EUR; Balanced (no country dominates)
+
+| Country | Population | Share of major Eurozone |
+|---|---|---|
+| Germany | ~84M | 33% |
+| France | ~68M | 26% |
+| Italy | ~60M | 23% |
+| Spain | ~47M | 18% |
+
+No single country controls the EUR price. If Italy is the source and the others are targets, Italy contributes ~23% of the total weight under `population_weighted_mean`; a proportional voice that neither dominates nor disappears. Both `reprice_source_target_only` and `reprice_source_include_source` are defensible here. **`reprice_source_include_source` with `population_weighted_mean`** gives the most economically coherent result, since the source country has legitimate market weight.
+
+### XAF; Central African CFA Franc (balanced)
+
+| Country | Population |
+|---|---|
+| Cameroon | ~27M |
+| Chad | ~17M |
+| Republic of the Congo | ~6M |
+| Central African Republic | ~5M |
+| Gabon | ~2.3M |
+| Equatorial Guinea | ~1.5M |
+
+Cameroon is the largest at ~46% of the zone total, but not dominant enough to distort `population_weighted_mean` significantly. **`reprice_source_include_source`** is the fair choice; no single country overwhelms the others.
+
+### XOF; West African CFA Franc (most balanced)
+
+| Country | Population |
+|---|---|
+| Côte d'Ivoire | ~27M |
+| Niger | ~25M |
+| Burkina Faso | ~22M |
+| Mali | ~22M |
+| Senegal | ~17M |
+| Benin | ~13M |
+| Togo | ~8M |
+| Guinea-Bissau | ~2M |
+
+Eight countries with no clear dominant market. **`reprice_source_include_source` with `population_weighted_mean`** gives the most nuanced and equitable result across this diverse region.
+
+> **Note:** XAF and XOF are both pegged 1:1 to each other, but they are distinct ISO 4217 currency codes. Payment platforms treat them as separate currencies; a price set in XAF does not automatically apply to XOF.
+
+---
+
+## Currency resolution strategy
+
+When multiple target countries share a currency, their FairX conversion results must be collapsed to a single amount. The `currency_resolution_strategy` parameter controls how.
+
+This parameter applies in two situations:
+- Multiple target countries share a currency (e.g. DEU and FRA both resolve to `eur`).
+- `same_currency_policy` is `reprice_source_target_only` or `reprice_source_include_source` and one or more target countries share the source currency.
+
+### `population_weighted_mean` *(default)*
+
+Each country's FairX conversion result is weighted by its population. Larger markets have proportionally more influence on the final price.
+
+**When to use:** This is the right default for most cases. When you add a large country like Germany (~84M) to your EUR targets, it moves the price more than adding Malta (~500K). The effect of each country you include is proportional and predictable; you are not taking an outsized risk by including a smaller country with a weaker economy, because its weight in the final price reflects its actual market size.
+
+**Avoid when:** You have a specific business reason to treat all markets as equal regardless of size, or when you are working with a very small set of countries and want full control over the outcome.
+
+### `median`
+
+Sort all conversion results and pick the middle value. If there is an even number of results, take the mean of the two middle values.
+
+**When to use:** When you want a result that is robust against a single outlier country with an unusually high or low FairX rate. Useful if one country in a group has an exchange rate anomaly you do not want to distort the final price.
+
+**Avoid when:** The countries in the group vary significantly in size. `median` treats a country with 2 million people identically to one with 80 million; the final price is determined by whichever country happens to land in the middle of a sorted list, which may not reflect your customer base at all.
+
+### `highest`
+
+Use the largest converted amount from all countries in the group.
+
+**When to use:** When you want the most conservative outcome; never pricing below what any single market in the group would imply. Appropriate if you are entering a new currency zone cautiously and prefer to err on the side of a higher price until you have more data.
+
+**Avoid when:** The group contains large, economically diverse countries where the highest rate belongs to a very small market. You may end up overcharging the majority of customers in that currency zone to match a fringe rate.
+
+### `lowest`
+
+Use the smallest converted amount from all countries in the group.
+
+**When to use:** When accessibility is the primary goal and you are willing to accept the lowest rate any market in the group suggests. Can be appropriate for consumer-facing products in highly price-sensitive currency zones.
+
+**Avoid when:** The group contains a very small country with an unusually weak economy; its rate could drive the price down for all customers across a much larger market.
+
+---
+
+### Choosing a strategy: summary
+
+| Strategy | Best for | Avoid when |
+|---|---|---|
+| `population_weighted_mean` | Most cases; proportional, market-aware | You want equal weight per country |
+| `median` | Outlier resistance, small uniform groups | Countries in the group vary widely in size |
+| `highest` | Cautious market entry | One small country has an outlier-high rate |
+| `lowest` | Maximum accessibility | One small country has an outlier-low rate |
+
+---
+
+## Policy selection guide
+
+| Scenario | Recommended policy |
+|---|---|
+| Home-market price must never change | `preserve_source` *(default)* |
+| Source is USA, targets include ECU / SLV / PAN | `reprice_source_target_only` |
+| Source is a Eurozone country | `reprice_source_include_source` |
+| Source is an XAF or XOF country | `reprice_source_include_source` |
+
+---
+
+## Using with Stripe
+
+### Installation
+
+Install the SDK with the Stripe extra:
+
+```bash
+pip install fairx[stripe]
+```
+
+### Configuration
+
+Pass your Stripe secret key alongside your FairX API key when constructing the client. Both can also be provided via environment variables (`FAIRX_API_KEY`, `STRIPE_API_KEY`):
+
+```python
+from fairx import Client
+
+client = Client(
+    api_key='your_fairx_api_key',
+    stripe_api_key='sk_live_...',
+)
+```
+
+### Updating a Stripe price
+
+`stripe_update_multicurrency_prices` accepts a Stripe Price ID, the base amount in your source country's currency (as a plain float; **not** cents), your source country, and the set of target countries you want to price for. It calls FairX for each target, resolves multi-country currency groups, converts all amounts to Stripe's smallest-unit format, and calls `stripe.Price.modify` in a single request.
+
+```python
+client.stripe_update_multicurrency_prices(
+    price_id='price_1Abc123',
+    new_amount=29.99,
+    source_country='USA',
+    target_countries={'DEU', 'FRA', 'JPN', 'CAN', 'GBR'},
+)
+```
+
+The call above sets `usd` to `$29.99`, then derives fair prices for `eur`, `jpy`, `cad`, and `gbp` via FairX. Stripe receives all five currency options in one `Price.modify` call.
+
+#### With explicit policy and strategy
+
+```python
+client.stripe_update_multicurrency_prices(
+    price_id='price_1Abc123',
+    new_amount=29.99,
+    source_country='USA',
+    target_countries={'DEU', 'FRA', 'JPN', 'CAN', 'ECU'},
+    same_currency_policy='reprice_source_target_only',   # reprice USD via ECU's FairX rate
+    currency_resolution_strategy='population_weighted_mean',  # default
+)
+```
+
+### Zero-decimal currencies
+
+Stripe requires amounts for zero-decimal currencies (JPY, KRW, etc.) to be passed as whole units rather than cents. The SDK handles this automatically; pass `new_amount` as the face value in all cases.
+
+### Stripe API key not installed
+
+If the `stripe` package is not installed, the Stripe-specific methods are unavailable and the `Client` constructor will emit an `ImportWarning` if a `stripe_api_key` is provided.
+
+---
+
+## Quick start
+
+```python
+from fairx import Client
+
+client = Client(
+    api_key='your_fairx_api_key',
+    stripe_api_key='sk_live_...',
+)
+
+client.stripe_update_multicurrency_prices(
+    price_id='price_xxx',
+    new_amount=10.00,
+    source_country='USA',
+    target_countries={'DEU', 'FRA', 'JPN', 'CAN'},
+    same_currency_policy='preserve_source',      # default; home price never moves
+    currency_resolution_strategy='population_weighted_mean',  # default
+)
+```
