@@ -168,7 +168,7 @@ class TestClientMethods:
     ) -> None:
         """Validate invalid source country raises InvalidSourceCountryError"""
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}v1/convert/XXXX/100/GBR',
+            f'{self.client.settings.fairx_url}v1/convert/XXX/100/GBR',
         ).respond(
             json={'success': False, 'error': 'Source country not found'},
             status_code=404,
