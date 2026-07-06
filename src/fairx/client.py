@@ -80,7 +80,7 @@ class Client:
             msg = 'Amount must be positive'
             raise exceptions.InvalidAmountError(msg)
         response = self.http_client.get(
-            f'/api/v1/convert/{source_country}/{amount}/{target_country}',
+            f'/v1/convert/{source_country}/{amount}/{target_country}',
         )
         try:
             response.raise_for_status()

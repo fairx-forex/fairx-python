@@ -7,6 +7,10 @@ from pydantic import ValidationError
 
 from fairx import Client, exceptions
 
+pytest_plugins = [
+    'tests.fairx_test_fixtures',
+]
+
 
 @pytest.fixture
 def mock_env_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -69,7 +73,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that valid input returns a proper ConvertResponse"""
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
+            f'{self.client.settings.fairx_url}v1/convert/USA/100/GBR',
         ).respond(
             json={
                 'success': True,
@@ -89,7 +93,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that missing API key raises MissingApiKeyError"""
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
+            f'{self.client.settings.fairx_url}v1/convert/USA/100/GBR',
         ).respond(
             json={'success': False, 'error': 'Missing API key'},
             status_code=401,
@@ -103,7 +107,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that invalid API key raises InvalidApiKeyError"""
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
+            f'{self.client.settings.fairx_url}v1/convert/USA/100/GBR',
         ).respond(
             json={'success': False, 'error': 'Invalid API key'},
             status_code=401,
@@ -117,7 +121,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that expired API key raises ExpiredApiKeyError"""
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
+            f'{self.client.settings.fairx_url}v1/convert/USA/100/GBR',
         ).respond(
             json={'success': False, 'error': 'Expired API key'},
             status_code=402,
@@ -131,7 +135,7 @@ class TestClientMethods:
     ) -> None:
         """Validate that rate limit exceeded raises RateLimitExceededError"""
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
+            f'{self.client.settings.fairx_url}v1/convert/USA/100/GBR',
         ).respond(
             json={'success': False, 'error': 'Rate limit exceeded'},
             status_code=429,
@@ -148,7 +152,7 @@ class TestClientMethods:
         # amounts, this test simulates a server-side validation error for
         # completeness, faking the response for a valid positive amount.
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/GBR',
+            f'{self.client.settings.fairx_url}v1/convert/USA/100/GBR',
         ).respond(
             json={'success': False, 'error': 'Invalid amount'},
             status_code=422,
@@ -164,7 +168,7 @@ class TestClientMethods:
     ) -> None:
         """Validate invalid source country raises InvalidSourceCountryError"""
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/XXXX/100/GBR',
+            f'{self.client.settings.fairx_url}v1/convert/XXXX/100/GBR',
         ).respond(
             json={'success': False, 'error': 'Source country not found'},
             status_code=404,
@@ -178,7 +182,7 @@ class TestClientMethods:
     ) -> None:
         """Validate invalid target country raises InvalidTargetCountryError"""
         mock_fairx_api.get(
-            f'{self.client.settings.fairx_url}api/v1/convert/USA/100/XXX',
+            f'{self.client.settings.fairx_url}v1/convert/USA/100/XXX',
         ).respond(
             json={'success': False, 'error': 'Target country not found'},
             status_code=404,

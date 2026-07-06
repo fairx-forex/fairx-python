@@ -10,7 +10,7 @@ def mock_fairx_api(
 ) -> niquests_mock.MockRouter:
     """Mock FairX API responses for standard success scenarios"""
     niquests_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/DEU'
+        'https://api.fairx.forex/v1/convert/USA/1000/DEU'
     ).respond(
         json={
             'success': True,
@@ -22,7 +22,7 @@ def mock_fairx_api(
     )
 
     niquests_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/CAN'
+        'https://api.fairx.forex/v1/convert/USA/1000/CAN'
     ).respond(
         json={
             'success': True,
@@ -41,7 +41,7 @@ def mock_fairx_api_eur_group(
 ) -> niquests_mock.MockRouter:
     """Mock FairX API responses for EUR-zone countries"""
     niquests_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/DEU'
+        'https://api.fairx.forex/v1/convert/USA/1000/DEU'
     ).respond(
         json={
             'success': True,
@@ -52,7 +52,7 @@ def mock_fairx_api_eur_group(
         status_code=200,
     )
     niquests_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/FRA'
+        'https://api.fairx.forex/v1/convert/USA/1000/FRA'
     ).respond(
         json={
             'success': True,
@@ -71,7 +71,7 @@ def mock_fairx_api_same_currency(
 ) -> niquests_mock.MockRouter:
     """Mock FairX API response for a same-currency collision (both USD)"""
     niquests_mock.get(
-        'https://api.fairx.forex/api/v1/convert/USA/1000/ECU'
+        'https://api.fairx.forex/v1/convert/USA/1000/ECU'
     ).respond(
         json={
             'success': True,
