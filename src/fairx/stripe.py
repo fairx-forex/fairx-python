@@ -18,7 +18,7 @@ from fairx.models import (
 if TYPE_CHECKING:
     import sys
 
-    from pydantic import PositiveFloat
+    from stripe.params.checkout import SessionCreateParamsLineItem
 
     if sys.version_info >= (3, 11):
         from typing import Unpack
@@ -197,7 +197,6 @@ def create_checkout_session(
     client: Client,
     source_country: str,
     transaction_country: str,
-    amount: PositiveFloat,
     **kwargs: Unpack[CheckoutCreateParams],
 ) -> stripe.checkout.Session:
     """
@@ -213,41 +212,32 @@ def create_checkout_session(
             'Stripe API key is not configured.'  # noqa: EM101
         )
     stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
-    transaction_amount = client.convert(
-        source_country=source_country,
-        target_country=transaction_country,
-        amount=amount,
-    ).rounded_value
 
-    # Handle line_items if provided, otherwise create a default one
-    if kwargs.get('line_items'):
-        # When provided, override the first price_data
-        kwargs['line_items'][0]['price_data'] = {
-            'currency': country_to_currency_code(transaction_country),
-            'unit_amount': format_amount_for_stripe(
-                transaction_amount,
-                country_to_currency_code(transaction_country),
-            ),
-            'product_data': {
-                'name': kwargs['line_items'][0].get('name', 'Product'),
-            },
-        }
-    else:
-        # If no line_items are provided, we will create a default one
-        kwargs['line_items'] = [
-            {
-                'price_data': {
-                    'currency': country_to_currency_code(transaction_country),
-                    'unit_amount': format_amount_for_stripe(
-                        transaction_amount,
-                        country_to_currency_code(transaction_country),
-                    ),
-                    'product_data': {
-                        'name': 'Product',
-                    },
-                },
-                'quantity': 1,
-            }
-        ]
+    if not (line_items := kwargs.get('line_items')):
+        raise ValueError('line_items must be provided')  # noqa: TRY003 EM101
+
+    updated_line_items: list[SessionCreateParamsLineItem] = []
+
+    for line_item in line_items:
+        if not (price_data := line_item.get('price_data')):
+            raise ValueError('line_items must include price_data')  # noqa: TRY003 EM101
+        if not (unit_amount := price_data.get('unit_amount')):
+            raise ValueError('price_data must include unit_amount')  # noqa: TRY003 EM101
+
+        transaction_amount = client.convert(
+            source_country,
+            transaction_country,
+            unit_amount,
+        ).raw_value
+
+        price_data['currency'] = country_to_currency_code(transaction_country)
+        price_data['unit_amount'] = format_amount_for_stripe(
+            transaction_amount,
+            price_data['currency'],
+        )
+
+        updated_line_items.append({**line_item, 'price_data': price_data})
+
+    kwargs['line_items'] = updated_line_items
 
     return stripe.checkout.Session.create(**kwargs)
