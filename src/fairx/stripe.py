@@ -16,6 +16,14 @@ from fairx.models import (
 )
 
 if TYPE_CHECKING:
+    import sys
+
+    from pydantic import PositiveFloat
+
+    if sys.version_info >= (3, 11):
+        from typing import Unpack
+    else:
+        from typing_extensions import Unpack
     from fairx.client import Client
 
 # Maps currency codes to their minor-unit exponent (number of decimal places).
@@ -177,3 +185,67 @@ def update_multicurrency_prices(  # noqa: PLR0913
         }
 
     stripe.Price.modify(price_id, currency_options=currency_options)
+
+
+CheckoutCreateParams = stripe.params.checkout.SessionCreateParams
+
+
+def create_checkout_session(
+    *,
+    client: Client,
+    source_country: str,
+    transaction_country: str,
+    amount: PositiveFloat,
+    **kwargs: Unpack[CheckoutCreateParams],
+) -> stripe.checkout.Session:
+    """
+    Create a Stripe checkout session with FairX price injection.
+
+    Converts the source amount to the target currency using FairX API and
+    creates a Stripe checkout session with the converted amount. The amount is
+    automatically converted to Stripe's smallest currency unit (cents).
+    """
+    stripe.api_key = client.settings.stripe_api_key
+    if not stripe.api_key:
+        raise ValueError(  # noqa: TRY003
+            'Stripe API key is not configured.'  # noqa: EM101
+        )
+    stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
+    transaction_amount = client.convert(
+        source_country=source_country,
+        target_country=transaction_country,
+        amount=amount,
+    ).rounded_value
+
+    # Handle line_items if provided, otherwise create a default one
+    if kwargs.get('line_items'):
+        # When provided, override the first price_data
+        kwargs['line_items'][0]['price_data'] = {
+            'currency': country_to_currency_code(transaction_country),
+            'unit_amount': format_amount_for_stripe(
+                transaction_amount,
+                country_to_currency_code(transaction_country),
+            ),
+            'product_data': {
+                'name': kwargs['line_items'][0].get('name', 'Product'),
+            },
+        }
+    else:
+        # If no line_items are provided, we will create a default one
+        kwargs['line_items'] = [
+            {
+                'price_data': {
+                    'currency': country_to_currency_code(transaction_country),
+                    'unit_amount': format_amount_for_stripe(
+                        transaction_amount,
+                        country_to_currency_code(transaction_country),
+                    ),
+                    'product_data': {
+                        'name': 'Product',
+                    },
+                },
+                'quantity': 1,
+            }
+        ]
+
+    return stripe.checkout.Session.create(**kwargs)

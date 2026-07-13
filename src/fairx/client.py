@@ -113,15 +113,15 @@ class Client:
 
     if _has_stripe:
 
-        def stripe_create_transaction(
+        def stripe_create_checkout_session(
             self,
             price_id: str,
             amount: PositiveFloat,
             source_country: str,
             transaction_country: str,
         ) -> None:
-            """Self wrapper for stripe create_transaction"""
-            stripe.create_transaction(
+            """Self wrapper for stripe create_checkout_session"""
+            stripe.create_checkout_session(
                 client=self,
                 price_id=price_id,
                 amount=amount,
