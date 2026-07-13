@@ -1,4 +1,4 @@
-"""Shared Stripe test fixtures for Stripe-related unittests."""
+"""Shared Stripe test fixtures for Stripe-related unit tests."""
 
 from typing import Any
 

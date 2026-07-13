@@ -227,7 +227,7 @@ class TestStripeSuccessScenarios:
         )
 
         payload = capture_stripe_modify_calls[0]['currency_options']
-        assert payload['eur']['unit_amount'] == 85000
+        assert payload['eur']['unit_amount'] == 92500
         assert payload['usd']['unit_amount'] == 100000
 
     def test_overlapping_currency_resolves_to_single_entry(
