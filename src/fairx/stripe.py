@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import stripe
 
+from fairx import exceptions
 from fairx.country_data import COUNTRY_DATA
 from fairx.models import (
     CountryAmount,
@@ -126,9 +127,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
     """
     stripe.api_key = client.settings.stripe_api_key
     if not stripe.api_key:
-        raise ValueError(  # noqa: TRY003
-            'Stripe API key is not configured.'  # noqa: EM101
-        )
+        raise exceptions.StripeMissingApiKeyError
     stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
 
     source_currency = country_to_currency_code(source_country)
@@ -208,39 +207,25 @@ def create_checkout_session(
     """
     stripe.api_key = client.settings.stripe_api_key
     if not stripe.api_key:
-        raise ValueError(  # noqa: TRY003
-            'Stripe API key is not configured.'  # noqa: EM101
-        )
+        raise exceptions.StripeMissingApiKeyError
     stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
 
     if not (line_items := kwargs.get('line_items')):
-        raise ValueError('line_items must be provided')  # noqa: TRY003 EM101
+        raise exceptions.StripeLineItemsMissingError
 
     updated_line_items: list[SessionCreateParamsLineItem] = []
 
     for line_item in line_items:
         if 'price' in line_item:
-            msg = (
-                'FairX requires inline price_data;'
-                ' existing Stripe Price objects cannot be adjusted.'
-            )
-            raise ValueError(msg)
+            raise exceptions.StripePriceTypeIncludedError
         if not (price_data := line_item.get('price_data')):
-            raise ValueError('line_items must include price_data')  # noqa: TRY003 EM101
+            raise exceptions.StripePriceDataMissingError
         if 'currency' in price_data:
-            msg = (
-                'Do not specify price_data.currency;'
-                ' FairX determines the checkout currency.'
-            )
-            raise ValueError(msg)
+            raise exceptions.StripeCurrencyIncludedError
         if 'unit_amount_decimal' in price_data:
-            msg = (
-                'Do not specify price_data.unit_amount_decimal;'
-                ' FairX uses unit_amount instead.'
-            )
-            raise ValueError(msg)
+            raise exceptions.StripeUnitAmountDecimalIncludedError
         if not (unit_amount := price_data.get('unit_amount')):
-            raise ValueError('price_data must include unit_amount')  # noqa: TRY003 EM101
+            raise exceptions.StripeUnitAmountMissingError
 
         transaction_amount = client.convert(
             source_country,

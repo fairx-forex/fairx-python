@@ -39,3 +39,80 @@ class InvalidSourceCountryError(DataValidationError):
 
 class InvalidTargetCountryError(DataValidationError):
     """Exception raised for an invalid target country"""
+
+
+class StripeInputError(DataValidationError):
+    """Parent for exceptions raised for invalid input to Stripe methods"""
+
+
+class StripeMissingApiKeyError(StripeInputError):
+    """Exception raised when the Stripe API key is missing"""
+
+    def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message"""
+        super().__init__('Stripe API key is not configured')
+
+
+class StripeLineItemsMissingError(StripeInputError):
+    """Raised when line_items is missing in Stripe checkout session creation"""
+
+    def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message"""
+        super().__init__(
+            'line_items must be provided for Stripe checkout session creation'
+        )
+
+
+class StripePriceTypeIncludedError(StripeInputError):
+    """Raised when a Stripe Price object is included in line_items"""
+
+    def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message"""
+        super().__init__(
+            'FairX requires inline price_data;'
+            ' existing Stripe Price objects cannot be adjusted.'
+        )
+
+
+class StripePriceDataMissingError(StripeInputError):
+    """Exception raised when price_data is missing in line_items"""
+
+    def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message"""
+        super().__init__(
+            'line_items must include price_data'
+            ' for Stripe checkout session creation'
+        )
+
+
+class StripeCurrencyIncludedError(StripeInputError):
+    """Exception raised when a currency is included in price_data"""
+
+    def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message"""
+        super().__init__(
+            'Do not specify price_data.currency;'
+            ' FairX determines the checkout currency.'
+        )
+
+
+class StripeUnitAmountDecimalIncludedError(StripeInputError):
+    """Exception raised when unit_amount_decimal is included in price_data"""
+
+    def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message"""
+        super().__init__(
+            'Do not specify price_data.unit_amount_decimal;'
+            ' FairX uses unit_amount instead.'
+        )
+
+
+class StripeUnitAmountMissingError(StripeInputError):
+    """Exception raised when unit_amount is missing in price_data"""
+
+    def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message"""
+        super().__init__(
+            'line_items must include price_data.unit_amount'
+            ' for Stripe checkout session creation'
+        )
