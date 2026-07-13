@@ -58,6 +58,15 @@ CURRENCY_EXPONENTS: dict[str, int] = {
 }
 
 
+def _get_stripe_client(api_key: str | None) -> stripe.StripeClient:
+    """Get a Stripe client instance with the given API key"""
+    if not api_key:
+        raise exceptions.StripeMissingApiKeyError
+    return stripe.StripeClient(
+        api_key, http_client=stripe.HTTPXClient(allow_sync_methods=True)
+    )
+
+
 def country_to_currency_code(country_code: str) -> str:
     """Map an ISO 3166-1 alpha-3 country code to its ISO 4217 currency code"""
     if country_code.upper() not in COUNTRY_DATA:
@@ -125,10 +134,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
     the Stripe price with currency-specific pricing options. All amounts are
     automatically converted to Stripe's smallest currency units (cents).
     """
-    stripe.api_key = client.settings.stripe_api_key
-    if not stripe.api_key:
-        raise exceptions.StripeMissingApiKeyError
-    stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
+    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
 
     source_currency = country_to_currency_code(source_country)
 
@@ -185,7 +191,10 @@ def update_multicurrency_prices(  # noqa: PLR0913
             'unit_amount': format_amount_for_stripe(resolved, currency),
         }
 
-    stripe.Price.modify(price_id, currency_options=currency_options)
+    stripe_client.prices.update(
+        price_id,
+        {'currency_options': currency_options},
+    )
 
 
 CheckoutCreateParams = stripe.params.checkout.SessionCreateParams
@@ -206,10 +215,7 @@ def create_checkout_session(
     creates a Stripe checkout session with the converted amount. The amount is
     automatically converted to Stripe's smallest currency unit (cents).
     """
-    stripe.api_key = client.settings.stripe_api_key
-    if not stripe.api_key:
-        raise exceptions.StripeMissingApiKeyError
-    stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
+    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
 
     if not (line_items := kwargs.get('line_items')):
         raise exceptions.StripeLineItemsMissingError
@@ -253,4 +259,4 @@ def create_checkout_session(
 
     kwargs['line_items'] = updated_line_items
 
-    return stripe.checkout.Session.create(**kwargs)
+    return stripe_client.checkout.sessions.create(kwargs)
