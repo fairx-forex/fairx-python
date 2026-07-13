@@ -196,6 +196,7 @@ def create_checkout_session(
     client: Client,
     source_country: str,
     transaction_country: str,
+    add_metadata: bool = False,
     **kwargs: Unpack[CheckoutCreateParams],
 ) -> stripe.checkout.Session:
     """
@@ -240,6 +241,15 @@ def create_checkout_session(
         )
 
         updated_line_items.append({**line_item, 'price_data': price_data})
+
+    if add_metadata:
+        kwargs.setdefault('metadata', {})
+        kwargs['metadata'].update(
+            {
+                'fairx_source_country': source_country,
+                'fairx_transaction_country': transaction_country,
+            }
+        )
 
     kwargs['line_items'] = updated_line_items
 
