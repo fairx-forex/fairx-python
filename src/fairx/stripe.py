@@ -133,7 +133,9 @@ def update_multicurrency_prices(  # noqa: PLR0913
 
     source_currency = country_to_currency_code(source_country)
 
-    currency_options: dict[str, dict[str, int]] = {
+    currency_options: dict[
+        str, stripe.params.PriceCreateParamsCurrencyOptions
+    ] = {
         source_currency: {
             'unit_amount': format_amount_for_stripe(
                 new_amount, source_currency
