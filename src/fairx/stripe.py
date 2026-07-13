@@ -219,8 +219,26 @@ def create_checkout_session(
     updated_line_items: list[SessionCreateParamsLineItem] = []
 
     for line_item in line_items:
+        if 'price' in line_item:
+            msg = (
+                'FairX requires inline price_data;'
+                ' existing Stripe Price objects cannot be adjusted.'
+            )
+            raise ValueError(msg)
         if not (price_data := line_item.get('price_data')):
             raise ValueError('line_items must include price_data')  # noqa: TRY003 EM101
+        if 'currency' in price_data:
+            msg = (
+                'Do not specify price_data.currency;'
+                ' FairX determines the checkout currency.'
+            )
+            raise ValueError(msg)
+        if 'unit_amount_decimal' in price_data:
+            msg = (
+                'Do not specify price_data.unit_amount_decimal;'
+                ' FairX uses unit_amount instead.'
+            )
+            raise ValueError(msg)
         if not (unit_amount := price_data.get('unit_amount')):
             raise ValueError('price_data must include unit_amount')  # noqa: TRY003 EM101
 
