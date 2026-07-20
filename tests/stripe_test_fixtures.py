@@ -1,5 +1,7 @@
 """Shared Stripe test fixtures for Stripe-related unittests."""
 
+from typing import Any
+
 import pytest
 import stripe
 
@@ -10,6 +12,33 @@ def configure_stripe_sdk(
 ) -> None:
     """Reset Stripe SDK globals used by unit tests."""
     monkeypatch.setattr(stripe, 'default_http_client', None)
+
+    class FakeStripePricesService:
+        """Route client-based price updates through the legacy test seam."""
+
+        @staticmethod
+        def update(price_id: str, params: dict[str, Any]) -> object:
+            return stripe.Price.modify(price_id, **params)
+
+    class FakeStripeCheckoutSessionsService:
+        """Route client checkout creation through the legacy test seam."""
+
+        @staticmethod
+        def create(params: dict[str, Any]) -> object:
+            return stripe.checkout.Session.create(**params)
+
+    class FakeStripeClient:
+        """Minimal Stripe client used by unit tests."""
+
+        def __init__(self, *_: object, **__: object) -> None:
+            self.prices = FakeStripePricesService()
+            self.checkout = type(
+                'FakeStripeCheckoutService',
+                (),
+                {'sessions': FakeStripeCheckoutSessionsService()},
+            )()
+
+    monkeypatch.setattr(stripe, 'StripeClient', FakeStripeClient)
 
 
 @pytest.fixture
