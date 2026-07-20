@@ -54,3 +54,18 @@ def capture_stripe_modify_calls(
 
     monkeypatch.setattr(stripe.Price, 'modify', fake_modify)
     return calls
+
+
+@pytest.fixture
+def capture_stripe_checkout_create_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[dict[str, object]]:
+    """Capture Stripe checkout creation payloads for assertions."""
+    calls: list[dict[str, object]] = []
+
+    def fake_create(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {'id': 'cs_test_123', **kwargs}
+
+    monkeypatch.setattr(stripe.checkout.Session, 'create', fake_create)
+    return calls

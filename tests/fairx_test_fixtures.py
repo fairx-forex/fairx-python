@@ -32,6 +32,18 @@ def mock_fairx_api(
         },
         status_code=200,
     )
+
+    niquests_mock.get(
+        'https://api.fairx.forex/v1/convert/USA/2000/CAN'
+    ).respond(
+        json={
+            'success': True,
+            'rawValue': '2723.06',
+            'roundedValue': '2723.06',
+            'formattedValue': 'CA$2723.06',
+        },
+        status_code=200,
+    )
     return niquests_mock
 
 
