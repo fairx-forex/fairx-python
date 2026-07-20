@@ -5,6 +5,7 @@ import pytest
 import stripe
 
 from fairx import Client
+from fairx import exceptions as fairx_exceptions
 from fairx.models import CountryAmount
 from fairx.stripe import (
     CURRENCY_EXPONENTS,
@@ -104,9 +105,7 @@ class TestStripeInputValidation:
         """Test that missing Stripe API key raises ValueError"""
         client_without_stripe = Client(api_key='test_fairx_key')
 
-        with pytest.raises(
-            ValueError, match='Stripe API key is not configured'
-        ):
+        with pytest.raises(fairx_exceptions.StripeMissingApiKeyError):
             update_multicurrency_prices(
                 client=client_without_stripe,
                 price_id='price_test123',
