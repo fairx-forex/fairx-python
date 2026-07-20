@@ -5,9 +5,11 @@ import pytest
 import stripe
 
 from fairx import Client
+from fairx import exceptions as fairx_exceptions
 from fairx.models import CountryAmount
 from fairx.stripe import (
     CURRENCY_EXPONENTS,
+    create_checkout_session,
     format_amount_for_stripe,
     resolve_amounts,
     update_multicurrency_prices,
@@ -104,9 +106,7 @@ class TestStripeInputValidation:
         """Test that missing Stripe API key raises ValueError"""
         client_without_stripe = Client(api_key='test_fairx_key')
 
-        with pytest.raises(
-            ValueError, match='Stripe API key is not configured'
-        ):
+        with pytest.raises(fairx_exceptions.StripeMissingApiKeyError):
             update_multicurrency_prices(
                 client=client_without_stripe,
                 price_id='price_test123',
@@ -460,4 +460,307 @@ class TestStripeErrorHandling:
                 new_amount=1000,
                 source_country='USA',
                 target_countries=set(),
+            )
+
+
+class TestCheckoutInputValidation:
+    """Tests for checkout-specific input validation."""
+
+    client: Client
+
+    @pytest.fixture(autouse=True)
+    def setup_client(self) -> None:
+        """Create a client instance for tests."""
+        self.client = Client(
+            api_key='test_fairx_key',
+            stripe_api_key='sk_test_stripe_key',
+        )
+
+    def test_create_checkout_without_stripe_api_key(self) -> None:
+        """Missing Stripe API key should fail before API calls."""
+        client_without_stripe = Client(api_key='test_fairx_key')
+
+        with pytest.raises(fairx_exceptions.StripeMissingApiKeyError):
+            create_checkout_session(
+                client=client_without_stripe,
+                source_country='USA',
+                transaction_country='DEU',
+                line_items=[
+                    {
+                        'price_data': {
+                            'unit_amount': 1000,
+                            'product_data': {'name': 'Test product'},
+                        },
+                        'quantity': 1,
+                    }
+                ],
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
+            )
+
+    def test_missing_line_items_raises_error(self) -> None:
+        """line_items is required for FairX checkout creation."""
+        with pytest.raises(fairx_exceptions.StripeLineItemsMissingError):
+            create_checkout_session(
+                client=self.client,
+                source_country='USA',
+                transaction_country='DEU',
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
+            )
+
+    def test_existing_price_is_rejected(self) -> None:
+        """Existing Stripe Price objects cannot be adjusted by FairX."""
+        with pytest.raises(fairx_exceptions.StripePriceTypeIncludedError):
+            create_checkout_session(
+                client=self.client,
+                source_country='USA',
+                transaction_country='DEU',
+                line_items=[{'price': 'price_123', 'quantity': 1}],
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
+            )
+
+    def test_missing_price_data_is_rejected(self) -> None:
+        """Each line item must provide price_data."""
+        with pytest.raises(fairx_exceptions.StripePriceDataMissingError):
+            create_checkout_session(
+                client=self.client,
+                source_country='USA',
+                transaction_country='DEU',
+                line_items=[{'quantity': 1}],
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
+            )
+
+    def test_preseeded_currency_is_rejected(self) -> None:
+        """FairX owns the transaction currency for checkout."""
+        with pytest.raises(fairx_exceptions.StripeCurrencyIncludedError):
+            create_checkout_session(
+                client=self.client,
+                source_country='USA',
+                transaction_country='DEU',
+                line_items=[
+                    {
+                        'price_data': {
+                            'currency': 'usd',
+                            'unit_amount': 1000,
+                            'product_data': {'name': 'Test product'},
+                        },
+                        'quantity': 1,
+                    }
+                ],
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
+            )
+
+    def test_unit_amount_decimal_is_rejected(self) -> None:
+        """Decimal unit amounts are not accepted in the FairX wrapper."""
+        with pytest.raises(
+            fairx_exceptions.StripeUnitAmountDecimalIncludedError
+        ):
+            create_checkout_session(
+                client=self.client,
+                source_country='USA',
+                transaction_country='DEU',
+                line_items=[
+                    {
+                        'price_data': {
+                            'unit_amount': 1000,
+                            'unit_amount_decimal': '1000',
+                            'product_data': {'name': 'Test product'},
+                        },
+                        'quantity': 1,
+                    }
+                ],
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
+            )
+
+    def test_missing_unit_amount_is_rejected(self) -> None:
+        """unit_amount is required in inline price_data."""
+        with pytest.raises(fairx_exceptions.StripeUnitAmountMissingError):
+            create_checkout_session(
+                client=self.client,
+                source_country='USA',
+                transaction_country='DEU',
+                line_items=[
+                    {
+                        'price_data': {
+                            'product_data': {'name': 'Test product'},
+                        },
+                        'quantity': 1,
+                    }
+                ],
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
+            )
+
+
+class TestCheckoutSuccessScenarios:
+    """Unit tests for successful Stripe checkout creation."""
+
+    client: Client
+
+    @pytest.fixture(autouse=True)
+    def setup_client(self) -> None:
+        """Create a client instance for tests."""
+        self.client = Client(
+            api_key='test_fairx_key',
+            stripe_api_key='sk_test_stripe_key',
+        )
+
+    def test_checkout_converts_inline_price_data(
+        self,
+        mock_fairx_api: niquests_mock.MockRouter,
+        capture_stripe_checkout_create_calls: list[dict[str, object]],
+    ) -> None:
+        """Checkout payload should be rewritten with FairX currency data."""
+        result = create_checkout_session(
+            client=self.client,
+            source_country='USA',
+            transaction_country='DEU',
+            line_items=[
+                {
+                    'price_data': {
+                        'unit_amount': 1000,
+                        'product_data': {'name': 'Test product'},
+                    },
+                    'quantity': 1,
+                }
+            ],
+            mode='payment',
+            success_url='https://example.com/success',
+            cancel_url='https://example.com/cancel',
+        )
+
+        payload = capture_stripe_checkout_create_calls[0]
+        line_item = payload['line_items'][0]
+        assert line_item['price_data']['currency'] == 'eur'
+        assert line_item['price_data']['unit_amount'] == 85000
+        assert result['id'] == 'cs_test_123'
+
+    def test_checkout_converts_each_line_item(
+        self,
+        mock_fairx_api: niquests_mock.MockRouter,
+        capture_stripe_checkout_create_calls: list[dict[str, object]],
+    ) -> None:
+        """Each inline price should be converted independently."""
+        create_checkout_session(
+            client=self.client,
+            source_country='USA',
+            transaction_country='CAN',
+            line_items=[
+                {
+                    'price_data': {
+                        'unit_amount': 1000,
+                        'product_data': {'name': 'First product'},
+                    },
+                    'quantity': 1,
+                },
+                {
+                    'price_data': {
+                        'unit_amount': 2000,
+                        'product_data': {'name': 'Second product'},
+                    },
+                    'quantity': 3,
+                },
+            ],
+            mode='payment',
+            success_url='https://example.com/success',
+            cancel_url='https://example.com/cancel',
+        )
+
+        payload = capture_stripe_checkout_create_calls[0]
+        line_items = payload['line_items']
+        assert line_items[0]['price_data']['currency'] == 'cad'
+        assert line_items[0]['price_data']['unit_amount'] == 136153
+        assert line_items[1]['price_data']['currency'] == 'cad'
+        assert line_items[1]['price_data']['unit_amount'] == 272306
+
+    def test_checkout_adds_metadata_without_clobbering_existing_values(
+        self,
+        mock_fairx_api: niquests_mock.MockRouter,
+        capture_stripe_checkout_create_calls: list[dict[str, object]],
+    ) -> None:
+        """Optional FairX metadata should merge into caller metadata."""
+        create_checkout_session(
+            client=self.client,
+            source_country='USA',
+            transaction_country='DEU',
+            add_metadata=True,
+            line_items=[
+                {
+                    'price_data': {
+                        'unit_amount': 1000,
+                        'product_data': {'name': 'Test product'},
+                    },
+                    'quantity': 1,
+                }
+            ],
+            metadata={'order_id': 'ord_123'},
+            mode='payment',
+            success_url='https://example.com/success',
+            cancel_url='https://example.com/cancel',
+        )
+
+        payload = capture_stripe_checkout_create_calls[0]
+        assert payload['metadata'] == {
+            'order_id': 'ord_123',
+            'fairx_source_country': 'USA',
+            'fairx_transaction_country': 'DEU',
+        }
+
+
+class TestCheckoutStripeErrorHandling:
+    """Tests for Stripe checkout API error propagation."""
+
+    client: Client
+
+    @pytest.fixture(autouse=True)
+    def setup_client(self) -> None:
+        """Create a client instance for tests."""
+        self.client = Client(
+            api_key='test_fairx_key',
+            stripe_api_key='sk_test_stripe_key',
+        )
+
+    def test_checkout_permission_error(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        mock_fairx_api: niquests_mock.MockRouter,
+    ) -> None:
+        """Stripe checkout errors should propagate unchanged."""
+
+        def raise_permission_error(*_: object, **__: object) -> None:
+            raise stripe.error.PermissionError
+
+        monkeypatch.setattr(
+            stripe.checkout.Session, 'create', raise_permission_error
+        )
+
+        with pytest.raises(stripe.error.PermissionError):
+            create_checkout_session(
+                client=self.client,
+                source_country='USA',
+                transaction_country='DEU',
+                line_items=[
+                    {
+                        'price_data': {
+                            'unit_amount': 1000,
+                            'product_data': {'name': 'Test product'},
+                        },
+                        'quantity': 1,
+                    }
+                ],
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
             )

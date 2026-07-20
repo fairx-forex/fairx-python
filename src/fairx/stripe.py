@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import stripe
 
+from fairx import exceptions
 from fairx.country_data import COUNTRY_DATA
 from fairx.models import (
     CountryAmount,
@@ -16,6 +17,14 @@ from fairx.models import (
 )
 
 if TYPE_CHECKING:
+    import sys
+
+    from stripe.params.checkout import SessionCreateParamsLineItem
+
+    if sys.version_info >= (3, 11):
+        from typing import Unpack
+    else:
+        from typing_extensions import Unpack
     from fairx.client import Client
 
 # Maps currency codes to their minor-unit exponent (number of decimal places).
@@ -47,6 +56,15 @@ CURRENCY_EXPONENTS: dict[str, int] = {
     'omr': 3,
     'tnd': 3,
 }
+
+
+def _get_stripe_client(api_key: str | None) -> stripe.StripeClient:
+    """Get a Stripe client instance with the given API key"""
+    if not api_key:
+        raise exceptions.StripeMissingApiKeyError
+    return stripe.StripeClient(
+        api_key, http_client=stripe.HTTPXClient(allow_sync_methods=True)
+    )
 
 
 def country_to_currency_code(country_code: str) -> str:
@@ -116,16 +134,13 @@ def update_multicurrency_prices(  # noqa: PLR0913
     the Stripe price with currency-specific pricing options. All amounts are
     automatically converted to Stripe's smallest currency units (cents).
     """
-    stripe.api_key = client.settings.stripe_api_key
-    if not stripe.api_key:
-        raise ValueError(  # noqa: TRY003
-            'Stripe API key is not configured.'  # noqa: EM101
-        )
-    stripe.default_http_client = stripe.HTTPXClient(allow_sync_methods=True)
+    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
 
     source_currency = country_to_currency_code(source_country)
 
-    currency_options: dict[str, dict[str, int]] = {
+    currency_options: dict[
+        str, stripe.params.PriceCreateParamsCurrencyOptions
+    ] = {
         source_currency: {
             'unit_amount': format_amount_for_stripe(
                 new_amount, source_currency
@@ -176,4 +191,72 @@ def update_multicurrency_prices(  # noqa: PLR0913
             'unit_amount': format_amount_for_stripe(resolved, currency),
         }
 
-    stripe.Price.modify(price_id, currency_options=currency_options)
+    stripe_client.prices.update(
+        price_id,
+        {'currency_options': currency_options},
+    )
+
+
+CheckoutCreateParams = stripe.params.checkout.SessionCreateParams
+
+
+def create_checkout_session(
+    *,
+    client: Client,
+    source_country: str,
+    transaction_country: str,
+    add_metadata: bool = False,
+    **kwargs: Unpack[CheckoutCreateParams],
+) -> stripe.checkout.Session:
+    """
+    Create a Stripe checkout session with FairX price injection.
+
+    Converts the source amount to the target currency using FairX API and
+    creates a Stripe checkout session with the converted amount. The amount is
+    automatically converted to Stripe's smallest currency unit (cents).
+    """
+    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+
+    if not (line_items := kwargs.get('line_items')):
+        raise exceptions.StripeLineItemsMissingError
+
+    updated_line_items: list[SessionCreateParamsLineItem] = []
+
+    for line_item in line_items:
+        if 'price' in line_item:
+            raise exceptions.StripePriceTypeIncludedError
+        if not (price_data := line_item.get('price_data')):
+            raise exceptions.StripePriceDataMissingError
+        if 'currency' in price_data:
+            raise exceptions.StripeCurrencyIncludedError
+        if 'unit_amount_decimal' in price_data:
+            raise exceptions.StripeUnitAmountDecimalIncludedError
+        if not (unit_amount := price_data.get('unit_amount')):
+            raise exceptions.StripeUnitAmountMissingError
+
+        transaction_amount = client.convert(
+            source_country,
+            transaction_country,
+            unit_amount,
+        ).raw_value
+
+        price_data['currency'] = country_to_currency_code(transaction_country)
+        price_data['unit_amount'] = format_amount_for_stripe(
+            transaction_amount,
+            price_data['currency'],
+        )
+
+        updated_line_items.append({**line_item, 'price_data': price_data})
+
+    if add_metadata:
+        kwargs.setdefault('metadata', {})
+        kwargs['metadata'].update(
+            {
+                'fairx_source_country': source_country,
+                'fairx_transaction_country': transaction_country,
+            }
+        )
+
+    kwargs['line_items'] = updated_line_items
+
+    return stripe_client.checkout.sessions.create(kwargs)

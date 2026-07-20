@@ -25,7 +25,14 @@ if _has_stripe:
     from fairx import stripe
 
 if TYPE_CHECKING:
+    import sys
+
     from pydantic.types import PositiveFloat
+
+    if sys.version_info >= (3, 11):
+        from typing import Unpack
+    else:
+        from typing_extensions import Unpack
 
 
 class Client:
@@ -112,6 +119,23 @@ class Client:
             raise
 
     if _has_stripe:
+
+        def stripe_create_checkout_session(
+            self,
+            source_country: str,
+            transaction_country: str,
+            *,
+            add_metadata: bool = False,
+            **kwargs: Unpack[stripe.CheckoutCreateParams],
+        ) -> None:
+            """Self wrapper for stripe create_checkout_session"""
+            stripe.create_checkout_session(
+                client=self,
+                source_country=source_country,
+                transaction_country=transaction_country,
+                add_metadata=add_metadata,
+                **kwargs,
+            )
 
         def stripe_update_multicurrency_prices(  # noqa: PLR0913
             self,

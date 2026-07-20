@@ -1,5 +1,7 @@
 """Shared Stripe test fixtures for Stripe-related unittests."""
 
+from typing import Any
+
 import pytest
 import stripe
 
@@ -10,6 +12,33 @@ def configure_stripe_sdk(
 ) -> None:
     """Reset Stripe SDK globals used by unit tests."""
     monkeypatch.setattr(stripe, 'default_http_client', None)
+
+    class FakeStripePricesService:
+        """Route client-based price updates through the legacy test seam."""
+
+        @staticmethod
+        def update(price_id: str, params: dict[str, Any]) -> object:
+            return stripe.Price.modify(price_id, **params)
+
+    class FakeStripeCheckoutSessionsService:
+        """Route client checkout creation through the legacy test seam."""
+
+        @staticmethod
+        def create(params: dict[str, Any]) -> object:
+            return stripe.checkout.Session.create(**params)
+
+    class FakeStripeClient:
+        """Minimal Stripe client used by unit tests."""
+
+        def __init__(self, *_: object, **__: object) -> None:
+            self.prices = FakeStripePricesService()
+            self.checkout = type(
+                'FakeStripeCheckoutService',
+                (),
+                {'sessions': FakeStripeCheckoutSessionsService()},
+            )()
+
+    monkeypatch.setattr(stripe, 'StripeClient', FakeStripeClient)
 
 
 @pytest.fixture
@@ -24,4 +53,19 @@ def capture_stripe_modify_calls(
         return {'id': price_id, 'currency_options': kwargs['currency_options']}
 
     monkeypatch.setattr(stripe.Price, 'modify', fake_modify)
+    return calls
+
+
+@pytest.fixture
+def capture_stripe_checkout_create_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[dict[str, object]]:
+    """Capture Stripe checkout creation payloads for assertions."""
+    calls: list[dict[str, object]] = []
+
+    def fake_create(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {'id': 'cs_test_123', **kwargs}
+
+    monkeypatch.setattr(stripe.checkout.Session, 'create', fake_create)
     return calls
