@@ -24,6 +24,11 @@ pytest_plugins = [
 class TestResolveAmounts:
     """Tests for resolve_amounts strategies"""
 
+    def test_empty_amounts_raise_value_error(self) -> None:
+        """Validate that empty amounts list raises ValueError"""
+        with pytest.raises(ValueError, match='No amounts provided'):
+            resolve_amounts([])
+
     def test_single_amount_returns_directly(self) -> None:
         """Validate that a single amount is returned directly"""
         amounts = [CountryAmount(country='DEU', amount=925.0)]
@@ -60,7 +65,7 @@ class TestResolveAmounts:
 
         Qualitative check:
         - result stays between the two input amounts
-        - result is closer to the amount for the higher-population country 
+        - result is closer to the amount for the higher-population country
         """
         amounts = [
             CountryAmount(country='DEU', amount=925.0),
