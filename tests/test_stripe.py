@@ -59,6 +59,16 @@ class TestResolveAmounts:
         ]
         assert resolve_amounts(amounts, 'median') == 925.0
 
+    def test_median_strategy_even_number_of_amounts(self) -> None:
+        """Validate that 'median' strategy returns the average of two middle amounts for even number of amounts"""
+        amounts = [
+            CountryAmount(country='A', amount=10.0),
+            CountryAmount(country='B', amount=40.0),
+            CountryAmount(country='C', amount=20.0),
+            CountryAmount(country='D', amount=30.0),
+        ]
+        assert resolve_amounts(amounts, 'median') == (20.0 + 30.0) / 2
+
     def test_population_weighted_mean_strategy(self) -> None:
         """
         Test weighted mean strategy with countries that have population data.
