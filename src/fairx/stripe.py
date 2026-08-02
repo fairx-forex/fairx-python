@@ -80,6 +80,10 @@ def resolve_amounts(
     strategy: CurrencyResolutionStrategy = 'population_weighted_mean',
 ) -> float:
     """Collapse per-country amounts into a single value using the strategy."""
+    if not amounts:
+        msg = 'No amounts provided'
+        raise ValueError(msg)
+
     if len(amounts) == 1:
         return amounts[0].amount
 
@@ -118,7 +122,7 @@ def format_amount_for_stripe(amount: float, currency: str) -> int:
     return int(scaled.to_integral_value(rounding=ROUND_HALF_UP))
 
 
-def update_multicurrency_prices(  # noqa: PLR0913
+def update_multicurrency_prices(  # noqa: PLR0913, PLR0917
     client: Client,
     price_id: str,
     new_amount: float,
