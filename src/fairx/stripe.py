@@ -80,6 +80,10 @@ def resolve_amounts(
     strategy: CurrencyResolutionStrategy = 'population_weighted_mean',
 ) -> float:
     """Collapse per-country amounts into a single value using the strategy."""
+    if not amounts:
+        msg = 'No amounts provided'
+        raise ValueError(msg)
+
     if len(amounts) == 1:
         return amounts[0].amount
 

@@ -14,9 +14,9 @@ def mock_fairx_api(
     ).respond(
         json={
             'success': True,
-            'rawValue': '850.00',
-            'roundedValue': '850.00',
-            'formattedValue': '€850.00',
+            'rawValue': '925.00',
+            'roundedValue': '925.00',
+            'formattedValue': '€925.00',
         },
         status_code=200,
     )

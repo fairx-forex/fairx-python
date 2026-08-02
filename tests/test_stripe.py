@@ -24,6 +24,11 @@ pytest_plugins = [
 class TestResolveAmounts:
     """Tests for resolve_amounts strategies"""
 
+    def test_empty_amounts_raise_value_error(self) -> None:
+        """Validate that empty amounts list raises ValueError"""
+        with pytest.raises(ValueError, match='No amounts provided'):
+            resolve_amounts([])
+
     def test_single_amount_returns_directly(self) -> None:
         """Validate that a single amount is returned directly"""
         amounts = [CountryAmount(country='DEU', amount=925.0)]
@@ -54,20 +59,35 @@ class TestResolveAmounts:
         ]
         assert resolve_amounts(amounts, 'median') == 925.0
 
+    def test_median_strategy_even_number_of_amounts(self) -> None:
+        """Validate that 'median' strategy returns the average of two middle amounts for even number of amounts"""  # noqa: E501
+        amounts = [
+            CountryAmount(country='A', amount=10.0),
+            CountryAmount(country='B', amount=40.0),
+            CountryAmount(country='C', amount=20.0),
+            CountryAmount(country='D', amount=30.0),
+        ]
+        assert resolve_amounts(amounts, 'median') == (20.0 + 30.0) / 2
+
     def test_population_weighted_mean_strategy(self) -> None:
         """
-        Test weighted mean strategy with countries that have population data
+        Test weighted mean strategy with countries that have population data.
 
-        Validate that 'population_weighted_mean' strategy returns the
-        population-weighted mean correctly
+        Qualitative check:
+        - result stays between the two input amounts
+        - result is closer to the amount for the higher-population country
         """
         amounts = [
             CountryAmount(country='DEU', amount=925.0),
             CountryAmount(country='FRA', amount=918.0),
         ]
         result = resolve_amounts(amounts, 'population_weighted_mean')
-        # DEU pop ~84M, FRA pop ~65M — result should be closer to DEU
+
+        # Bounded between lower and upper input amounts
         assert 918.0 < result < 925.0
+
+        # Closer to DEU amount than FRA amount due to higher population
+        assert abs(result - 925.0) < abs(result - 918.0)
 
     def test_population_weighted_mean_falls_back_to_median(
         self,
@@ -227,7 +247,7 @@ class TestStripeSuccessScenarios:
         )
 
         payload = capture_stripe_modify_calls[0]['currency_options']
-        assert payload['eur']['unit_amount'] == 85000
+        assert payload['eur']['unit_amount'] == 92500
         assert payload['usd']['unit_amount'] == 100000
 
     def test_overlapping_currency_resolves_to_single_entry(
@@ -644,7 +664,7 @@ class TestCheckoutSuccessScenarios:
         payload = capture_stripe_checkout_create_calls[0]
         line_item = payload['line_items'][0]
         assert line_item['price_data']['currency'] == 'eur'
-        assert line_item['price_data']['unit_amount'] == 85000
+        assert line_item['price_data']['unit_amount'] == 92500
         assert result['id'] == 'cs_test_123'
 
     def test_checkout_converts_each_line_item(
