@@ -122,7 +122,7 @@ def format_amount_for_stripe(amount: float, currency: str) -> int:
     return int(scaled.to_integral_value(rounding=ROUND_HALF_UP))
 
 
-def update_multicurrency_prices(  # noqa: PLR0913, PLR0917
+def update_multicurrency_prices(  # noqa: PLR0913
     client: Client,
     price_id: str,
     new_amount: float,
