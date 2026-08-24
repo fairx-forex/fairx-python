@@ -25,7 +25,7 @@ from fairx.models import (
 _has_stripe = find_spec('stripe') is not None
 
 if _has_stripe:
-    from fairx import stripe
+    from fairx import optim, stripe
 
 if TYPE_CHECKING:
     import sys
@@ -437,4 +437,54 @@ class Client:
                 target_countries=target_countries,
                 currency_resolution_strategy=currency_resolution_strategy,
                 same_currency_policy=same_currency_policy,
+            )
+
+        def optim_preview_stripe_prices(
+            self,
+            product_id: str,
+            *,
+            page: int = 1,
+            per_page: int = 20,
+            country_code: str | None = None,
+        ) -> list[StripePricePreview]:
+            return optim.preview_stripe_prices(
+                client=self,
+                product_id=product_id,
+                page=page,
+                per_page=per_page,
+                country_code=country_code,
+            )
+
+        def optim_apply_stripe_prices(
+            self,
+            product_id: str,
+            stripe_price_id: str,
+            *,
+            page: int = 1,
+            per_page: int = 20,
+            country_code: str | None = None,
+        ) -> None:
+            optim.apply_stripe_prices(
+                client=self,
+                product_id=product_id,
+                stripe_price_id=stripe_price_id,
+                page=page,
+                per_page=per_page,
+                country_code=country_code,
+            )
+
+        def optim_stripe_create_checkout_session(
+            self,
+            product_id: str,
+            transaction_country: str,
+            *,
+            add_metadata: bool = False,
+            **kwargs: Unpack[stripe.CheckoutCreateParams],
+        ) -> None:
+            optim.stripe_create_checkout_session(
+                client=self,
+                product_id=product_id,
+                transaction_country=transaction_country,
+                add_metadata=add_metadata,
+                **kwargs,
             )

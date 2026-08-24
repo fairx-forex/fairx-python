@@ -4,8 +4,27 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+import stripe
+
+from fairx import exceptions
+from fairx.models import CountryAmount, PriceRecommendation, StripePricePreview
+from fairx.stripe import (
+    CheckoutCreateParams,
+    _get_stripe_client,
+    country_to_currency_code,
+    format_amount_for_stripe,
+    resolve_amounts,
+)
+
 if TYPE_CHECKING:
-    from fairx.models import PriceRecommendation
+    import sys
+
+    from fairx.client import Client
+
+    if sys.version_info >= (3, 11):
+        from typing import Unpack
+    else:
+        from typing_extensions import Unpack
 
 
 class PricingProvider(Protocol):
@@ -26,3 +45,149 @@ class PricingProvider(Protocol):
         recommendation: PriceRecommendation,
         **kwargs: Any,
     ) -> None: ...
+
+
+class StripeOptimAdapter:
+    def __init__(self, api_key: str | None) -> None:
+        self._stripe_client = _get_stripe_client(api_key)
+
+    def preview(
+        self, recommendations: list[PriceRecommendation]
+    ) -> list[StripePricePreview]:
+        result = []
+        for rec in recommendations:
+            currency = country_to_currency_code(rec.country_code)
+            result.append(
+                StripePricePreview(
+                    country_code=rec.country_code,
+                    currency=currency,
+                    recommended_price=rec.price_recommendation,
+                    stripe_unit_amount=format_amount_for_stripe(
+                        rec.price_recommendation, currency
+                    ),
+                )
+            )
+        return result
+
+    def apply(
+        self,
+        recommendations: list[PriceRecommendation],
+        stripe_price_id: str,
+    ) -> None:
+        # Group countries by currency; resolve to one amount per currency.
+        by_currency: dict[str, list[CountryAmount]] = {}
+        for rec in recommendations:
+            currency = country_to_currency_code(rec.country_code)
+            by_currency.setdefault(currency, []).append(
+                CountryAmount(
+                    country=rec.country_code,
+                    amount=rec.price_recommendation,
+                )
+            )
+        currency_options: dict[str, dict[str, int]] = {}
+        for currency, amounts in by_currency.items():
+            resolved = resolve_amounts(amounts, 'population_weighted_mean')
+            currency_options[currency] = {
+                'unit_amount': format_amount_for_stripe(resolved, currency),
+            }
+        self._stripe_client.prices.update(
+            stripe_price_id,
+            {'currency_options': currency_options},
+        )
+
+    def checkout(
+        self,
+        recommendation: PriceRecommendation,
+        transaction_country: str,
+        *,
+        add_metadata: bool = False,
+        **kwargs: Unpack[CheckoutCreateParams],
+    ) -> stripe.checkout.Session:
+        stripe_client = self._stripe_client
+
+        if not (line_items := kwargs.get('line_items')):
+            raise exceptions.StripeLineItemsMissingError
+
+        for line_item in line_items:
+            if 'price' in line_item:
+                raise exceptions.StripePriceTypeIncludedError
+            if not (price_data := line_item.get('price_data')):
+                raise exceptions.StripePriceDataMissingError
+            if 'currency' in price_data:
+                raise exceptions.StripeCurrencyIncludedError
+            if 'unit_amount_decimal' in price_data:
+                raise exceptions.StripeUnitAmountDecimalIncludedError
+            # unit_amount is forbidden — FairX provides it from the recommendation
+            if 'unit_amount' in price_data:
+                raise exceptions.StripeUnitAmountIncludedError
+
+        currency = country_to_currency_code(transaction_country)
+        unit_amount = format_amount_for_stripe(
+            recommendation.price_recommendation, currency
+        )
+        for line_item in line_items:
+            line_item['price_data']['currency'] = currency
+            line_item['price_data']['unit_amount'] = unit_amount
+
+        if add_metadata:
+            kwargs.setdefault('metadata', {})
+            kwargs['metadata'].update(
+                {
+                    'fairx_product_id': recommendation.product_id,
+                    'fairx_transaction_country': transaction_country,
+                }
+            )
+
+        return stripe_client.checkout.sessions.create(kwargs)
+
+
+def preview_stripe_prices(
+    client: Client,
+    product_id: str,
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    country_code: str | None = None,
+) -> list[StripePricePreview]:
+    recommendations = client.optim_get_recommendations(
+        product_id, page=page, per_page=per_page, country_code=country_code
+    )
+    return StripeOptimAdapter(client.settings.stripe_api_key).preview(
+        recommendations
+    )
+
+
+def apply_stripe_prices(
+    client: Client,
+    product_id: str,
+    stripe_price_id: str,
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    country_code: str | None = None,
+) -> None:
+    recommendations = client.optim_get_recommendations(
+        product_id, page=page, per_page=per_page, country_code=country_code
+    )
+    StripeOptimAdapter(client.settings.stripe_api_key).apply(
+        recommendations, stripe_price_id
+    )
+
+
+def stripe_create_checkout_session(
+    client: Client,
+    product_id: str,
+    transaction_country: str,
+    *,
+    add_metadata: bool = False,
+    **kwargs: Unpack[CheckoutCreateParams],
+) -> stripe.checkout.Session:
+    recommendation = client.optim_get_recommendation(
+        product_id, transaction_country
+    )
+    return StripeOptimAdapter(client.settings.stripe_api_key).checkout(
+        recommendation,
+        transaction_country,
+        add_metadata=add_metadata,
+        **kwargs,
+    )
