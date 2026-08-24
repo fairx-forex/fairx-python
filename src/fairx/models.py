@@ -42,3 +42,43 @@ class ConvertErrorResponse(BaseModel):
 
     success: Literal[False]
     error: str
+
+
+class OptimProduct(BaseModel):
+    customer_id: str
+    product_id: str
+    product_category: str
+    product_name: str
+    created_at: str
+    updated_at: str
+
+
+class HistoricalPricePoint(BaseModel):
+    customer_id: str
+    product_id: str
+    price_id: str
+    price: float
+    country_code: str
+    impression_count: int
+    sales_count: int
+    start_date: str
+    percent_assigned_variant: float
+    created_at: str
+    updated_at: str
+
+
+class PriceRecommendation(BaseModel):
+    customer_id: str
+    product_id: str
+    country_code: str
+    price_recommendation: float
+    updated_at: str
+    latest_historical_data_ts: str
+
+
+class StripePricePreview(BaseModel):
+    country_code: str
+    currency: str
+    recommended_price: float
+    # formatted for Stripe's smallest currency unit
+    stripe_unit_amount: int

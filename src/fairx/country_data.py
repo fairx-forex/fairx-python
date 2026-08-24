@@ -18,6 +18,16 @@ class _CountryData(TypedDict):
     population: int  # Population count
 
 
+def countries_for_currency(currency_code: str) -> list[str]:
+    """Return all alpha-3 country codes whose currency matches currency_code."""
+    target = currency_code.upper()
+    return [
+        code
+        for code, data in COUNTRY_DATA.items()
+        if data['currency'].upper() == target
+    ]
+
+
 COUNTRY_DATA: dict[str, _CountryData] = {
     'ABW': {'locale': 'nl-AW', 'currency': 'AWG', 'population': 107204},
     'AFG': {'locale': 'fa-AF', 'currency': 'AFN', 'population': 42647492},

@@ -116,3 +116,30 @@ class StripeUnitAmountMissingError(StripeInputError):
             'line_items must include price_data.unit_amount'
             ' for Stripe checkout session creation'
         )
+
+
+class StripeUnitAmountIncludedError(StripeInputError):
+    """Raised when unit_amount is set on optim checkout; FairX provides it"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            'Do not specify price_data.unit_amount when using'
+            ' optim_stripe_create_checkout_session;'
+            ' FairX provides the optimal price from recommendations.'
+        )
+
+
+class OptimError(FairXError):
+    """Base class for Optim API exceptions"""
+
+
+class OptimProductNotFoundError(OptimError):
+    """Exception raised when a FairX Optim product is not found"""
+
+
+class OptimHistoricalPriceNotFoundError(OptimError):
+    """Exception raised when a historical price record is not found"""
+
+
+class OptimRecommendationNotFoundError(OptimError):
+    """Exception raised when a pricing recommendation is not found"""
