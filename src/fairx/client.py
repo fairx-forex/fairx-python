@@ -488,3 +488,35 @@ class Client:
                 add_metadata=add_metadata,
                 **kwargs,
             )
+
+        def optim_create_product_from_stripe(
+            self,
+            stripe_product_id: str,
+            product_category: str,
+            *,
+            product_name: str | None = None,
+        ) -> OptimProduct:
+            return optim.create_product_from_stripe(
+                client=self,
+                stripe_product_id=stripe_product_id,
+                product_category=product_category,
+                product_name=product_name,
+            )
+
+        def optim_sync_stripe_prices(
+            self,
+            product_id: str,
+            stripe_product_id: str,
+            *,
+            target_countries: list[str] | None = None,
+            include_inactive: bool = True,
+            percent_assigned_variant: float = 100.0,
+        ) -> list[HistoricalPricePoint]:
+            return optim.sync_stripe_prices(
+                client=self,
+                product_id=product_id,
+                stripe_product_id=stripe_product_id,
+                target_countries=target_countries,
+                include_inactive=include_inactive,
+                percent_assigned_variant=percent_assigned_variant,
+            )

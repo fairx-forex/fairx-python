@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
 
 import stripe
 
 from fairx import exceptions
-from fairx.models import CountryAmount, PriceRecommendation, StripePricePreview
+from fairx.country_data import countries_for_currency
+from fairx.models import (
+    CountryAmount,
+    HistoricalPricePoint,
+    OptimProduct,
+    PriceRecommendation,
+    StripePricePreview,
+)
 from fairx.stripe import (
     CheckoutCreateParams,
     _get_stripe_client,
     country_to_currency_code,
     format_amount_for_stripe,
+    parse_amount_from_stripe,
     resolve_amounts,
 )
 
@@ -191,3 +200,76 @@ def stripe_create_checkout_session(
         add_metadata=add_metadata,
         **kwargs,
     )
+
+
+def create_product_from_stripe(
+    client: Client,
+    stripe_product_id: str,
+    product_category: str,
+    *,
+    product_name: str | None = None,
+) -> OptimProduct:
+    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+    stripe_product = stripe_client.products.retrieve(stripe_product_id)
+    name = product_name if product_name is not None else stripe_product.name
+    return client.optim_create_product(name, product_category)
+
+
+def sync_stripe_prices(  # noqa: PLR0913
+    client: Client,
+    product_id: str,
+    stripe_product_id: str,
+    *,
+    target_countries: list[str] | None = None,
+    include_inactive: bool = True,
+    percent_assigned_variant: float = 100.0,
+) -> list[HistoricalPricePoint]:
+    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+
+    list_params: dict[str, Any] = {
+        'product': stripe_product_id,
+        'limit': 100,
+    }
+    if not include_inactive:
+        list_params['active'] = True
+
+    target_set = (
+        {c.upper() for c in target_countries}
+        if target_countries is not None
+        else None
+    )
+    created: list[HistoricalPricePoint] = []
+
+    for price in stripe_client.prices.list(list_params).auto_paging_iter():
+        if price.unit_amount is None:
+            continue  # skip metered/tiered prices with no fixed unit amount
+
+        start_date = datetime.fromtimestamp(
+            price.created, tz=timezone.utc
+        ).isoformat()
+
+        # base currency + any currency_options already set on this price
+        currencies: dict[str, int] = {price.currency: price.unit_amount}
+        if price.currency_options:
+            for cur, opts in price.currency_options.items():
+                unit = getattr(opts, 'unit_amount', None)
+                if unit is not None:
+                    currencies[cur] = unit
+
+        for currency, unit_amount in currencies.items():
+            country_list = countries_for_currency(currency)
+            if target_set is not None:
+                country_list = [c for c in country_list if c in target_set]
+
+            amount = parse_amount_from_stripe(unit_amount, currency)
+            for country_code in country_list:
+                hp = client.optim_create_historical_price(
+                    product_id,
+                    amount,
+                    country_code,
+                    start_date,
+                    percent_assigned_variant,
+                )
+                created.append(hp)
+
+    return created
