@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from importlib.util import find_spec
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, NoReturn
 from warnings import warn
 
 from niquests import HTTPError
@@ -16,6 +16,9 @@ from fairx.models import (
     ConvertErrorResponse,
     ConvertResponse,
     CurrencyResolutionStrategy,
+    HistoricalPricePoint,
+    OptimProduct,
+    PriceRecommendation,
     SameCurrencyPolicy,
 )
 
@@ -117,6 +120,285 @@ class Client:
                     raise exceptions.InvalidTargetCountryError from e
 
             raise
+
+    def _raise_for_optim_http_error(
+        self, e: HTTPError, path: str
+    ) -> NoReturn:
+        # maps optim endpoint HTTP errors to typed SDK exceptions
+        if e.response is None:
+            raise e
+        status = e.response.status_code
+        if status == status_codes.unauthorized:
+            body = e.response.json()
+            if body.get('error') == 'Missing API key':
+                raise exceptions.MissingApiKeyError from e
+            raise exceptions.InvalidApiKeyError from e
+        if status == status_codes.payment_required:
+            raise exceptions.ExpiredApiKeyError from e
+        if status == status_codes.too_many_requests:
+            raise exceptions.RateLimitExceededError from e
+        if status == status_codes.not_found:
+            if '/historical-prices' in path:
+                raise exceptions.OptimHistoricalPriceNotFoundError from e
+            if '/recommendations' in path:
+                raise exceptions.OptimRecommendationNotFoundError from e
+            raise exceptions.OptimProductNotFoundError from e
+        raise e
+
+    def optim_create_product(
+        self,
+        product_name: str,
+        product_category: str,
+    ) -> OptimProduct:
+        path = '/v1/optim/products'
+        response = self.http_client.post(
+            path,
+            json={
+                'product_name': product_name,
+                'product_category': product_category,
+            },
+        )
+        try:
+            response.raise_for_status()
+            return OptimProduct.model_validate(response.json()['result'])
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_list_products(
+        self,
+        *,
+        page: int = 1,
+        per_page: int = 20,
+        product_category: str | None = None,
+        search: str | None = None,
+        order_by: Literal[
+            'product_name', 'product_category', 'created_at', 'updated_at'
+        ] | None = None,
+        order_by_direction: Literal['asc', 'desc'] = 'desc',
+    ) -> list[OptimProduct]:
+        path = '/v1/optim/products'
+        params: dict[str, str | int] = {'page': page, 'per_page': per_page}
+        if product_category is not None:
+            params['product_category'] = product_category
+        if search is not None:
+            params['search'] = search
+        if order_by is not None:
+            params['order_by'] = order_by
+            params['order_by_direction'] = order_by_direction
+        response = self.http_client.get(path, params=params)
+        try:
+            response.raise_for_status()
+            return [
+                OptimProduct.model_validate(r)
+                for r in response.json()['result']
+            ]
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_get_product(self, product_id: str) -> OptimProduct:
+        path = f'/v1/optim/products/{product_id}'
+        response = self.http_client.get(path)
+        try:
+            response.raise_for_status()
+            return OptimProduct.model_validate(response.json()['result'])
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_update_product(
+        self,
+        product_id: str,
+        *,
+        product_name: str | None = None,
+        product_category: str | None = None,
+    ) -> OptimProduct:
+        path = f'/v1/optim/products/{product_id}'
+        body: dict[str, str] = {}
+        if product_name is not None:
+            body['product_name'] = product_name
+        if product_category is not None:
+            body['product_category'] = product_category
+        response = self.http_client.put(path, json=body)
+        try:
+            response.raise_for_status()
+            return OptimProduct.model_validate(response.json()['result'])
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_delete_product(self, product_id: str) -> None:
+        path = f'/v1/optim/products/{product_id}'
+        response = self.http_client.delete(path)
+        try:
+            response.raise_for_status()
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_create_historical_price(  # noqa: PLR0913
+        self,
+        product_id: str,
+        price: float,
+        country_code: str,
+        start_date: str,
+        percent_assigned_variant: float,
+        *,
+        impression_count: int = 0,
+        sales_count: int = 0,
+    ) -> HistoricalPricePoint:
+        path = f'/v1/optim/products/{product_id}/historical-prices'
+        response = self.http_client.post(
+            path,
+            json={
+                'price': price,
+                'country_code': country_code,
+                'start_date': start_date,
+                'percent_assigned_variant': percent_assigned_variant,
+                'impression_count': impression_count,
+                'sales_count': sales_count,
+            },
+        )
+        try:
+            response.raise_for_status()
+            return HistoricalPricePoint.model_validate(
+                response.json()['result']
+            )
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_list_historical_prices(
+        self,
+        product_id: str,
+        *,
+        page: int = 1,
+        per_page: int = 20,
+        country_code: str | None = None,
+        order_by: Literal[
+            'start_date', 'updated_at', 'price'
+        ] | None = None,
+        order_by_direction: Literal['asc', 'desc'] = 'desc',
+    ) -> list[HistoricalPricePoint]:
+        path = f'/v1/optim/products/{product_id}/historical-prices'
+        params: dict[str, str | int] = {'page': page, 'per_page': per_page}
+        if country_code is not None:
+            params['country_code'] = country_code
+        if order_by is not None:
+            params['order_by'] = order_by
+            params['order_by_direction'] = order_by_direction
+        response = self.http_client.get(path, params=params)
+        try:
+            response.raise_for_status()
+            return [
+                HistoricalPricePoint.model_validate(r)
+                for r in response.json()['result']
+            ]
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_get_historical_price(
+        self, product_id: str, price_id: str
+    ) -> HistoricalPricePoint:
+        path = (
+            f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
+        )
+        response = self.http_client.get(path)
+        try:
+            response.raise_for_status()
+            return HistoricalPricePoint.model_validate(
+                response.json()['result']
+            )
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_update_historical_price(  # noqa: PLR0913
+        self,
+        product_id: str,
+        price_id: str,
+        *,
+        price: float | None = None,
+        country_code: str | None = None,
+        impression_count: int | None = None,
+        sales_count: int | None = None,
+        start_date: str | None = None,
+        percent_assigned_variant: float | None = None,
+    ) -> HistoricalPricePoint:
+        path = (
+            f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
+        )
+        body: dict[str, object] = {}
+        if price is not None:
+            body['price'] = price
+        if country_code is not None:
+            body['country_code'] = country_code
+        if impression_count is not None:
+            body['impression_count'] = impression_count
+        if sales_count is not None:
+            body['sales_count'] = sales_count
+        if start_date is not None:
+            body['start_date'] = start_date
+        if percent_assigned_variant is not None:
+            body['percent_assigned_variant'] = percent_assigned_variant
+        response = self.http_client.put(path, json=body)
+        try:
+            response.raise_for_status()
+            return HistoricalPricePoint.model_validate(
+                response.json()['result']
+            )
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_delete_historical_price(
+        self, product_id: str, price_id: str
+    ) -> None:
+        path = (
+            f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
+        )
+        response = self.http_client.delete(path)
+        try:
+            response.raise_for_status()
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_get_recommendations(
+        self,
+        product_id: str,
+        *,
+        page: int = 1,
+        per_page: int = 20,
+        country_code: str | None = None,
+        order_by: Literal[
+            'updated_at', 'country_code', 'price_recommendation'
+        ] | None = None,
+        order_by_direction: Literal['asc', 'desc'] = 'desc',
+    ) -> list[PriceRecommendation]:
+        path = f'/v1/optim/products/{product_id}/recommendations'
+        params: dict[str, str | int] = {'page': page, 'per_page': per_page}
+        if country_code is not None:
+            params['country_code'] = country_code
+        if order_by is not None:
+            params['order_by'] = order_by
+            params['order_by_direction'] = order_by_direction
+        response = self.http_client.get(path, params=params)
+        try:
+            response.raise_for_status()
+            return [
+                PriceRecommendation.model_validate(r)
+                for r in response.json()['result']
+            ]
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
+
+    def optim_get_recommendation(
+        self, product_id: str, country_code: str
+    ) -> PriceRecommendation:
+        path = (
+            f'/v1/optim/products/{product_id}/recommendations/{country_code}'
+        )
+        response = self.http_client.get(path)
+        try:
+            response.raise_for_status()
+            return PriceRecommendation.model_validate(
+                response.json()['result']
+            )
+        except HTTPError as e:
+            self._raise_for_optim_http_error(e, path)
 
     if _has_stripe:
 
