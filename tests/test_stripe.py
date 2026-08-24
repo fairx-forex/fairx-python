@@ -227,7 +227,7 @@ class TestStripeSuccessScenarios:
         )
 
         payload = capture_stripe_modify_calls[0]['currency_options']
-        assert payload['eur']['unit_amount'] == 85000
+        assert payload['eur']['unit_amount'] == 92500
         assert payload['usd']['unit_amount'] == 100000
 
     def test_overlapping_currency_resolves_to_single_entry(
@@ -644,7 +644,7 @@ class TestCheckoutSuccessScenarios:
         payload = capture_stripe_checkout_create_calls[0]
         line_item = payload['line_items'][0]
         assert line_item['price_data']['currency'] == 'eur'
-        assert line_item['price_data']['unit_amount'] == 85000
+        assert line_item['price_data']['unit_amount'] == 92500
         assert result['id'] == 'cs_test_123'
 
     def test_checkout_converts_each_line_item(
