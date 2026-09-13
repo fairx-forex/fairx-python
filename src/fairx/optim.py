@@ -191,6 +191,22 @@ def stripe_create_checkout_session(
     add_metadata: bool = False,
     **kwargs: Unpack[CheckoutCreateParams],
 ) -> stripe.checkout.Session:
+    # validate before the API round-trip — same ordering as API 1
+    line_items = kwargs.get('line_items')
+    if not line_items:
+        raise exceptions.StripeLineItemsMissingError
+    for item in line_items:
+        if 'price' in item:
+            raise exceptions.StripePriceTypeIncludedError
+        if not (price_data := item.get('price_data')):
+            raise exceptions.StripePriceDataMissingError
+        if 'currency' in price_data:
+            raise exceptions.StripeCurrencyIncludedError
+        if 'unit_amount_decimal' in price_data:
+            raise exceptions.StripeUnitAmountDecimalIncludedError
+        if 'unit_amount' in price_data:
+            raise exceptions.StripeUnitAmountIncludedError
+
     recommendation = client.optim_get_recommendation(
         product_id, transaction_country
     )
