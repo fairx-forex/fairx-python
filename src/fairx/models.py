@@ -59,7 +59,8 @@ class OptimProduct(BaseModel):
 class HistoricalPricePoint(BaseModel):
     """
     An observed product price and its sales performance.
-    This is used to populate historical pricing data for FairX's optimization algorithms.
+
+    Used to populate historical pricing data for FairX optimization algorithms.
     """
 
     customer_id: str
