@@ -9,7 +9,6 @@ from warnings import warn
 
 from niquests import HTTPError
 from niquests import Session as NiquestsSession
-from niquests import codes as status_codes
 
 from fairx import exceptions
 from fairx.config import Settings
@@ -21,17 +20,28 @@ from fairx.models import (
     OptimProduct,
     PriceRecommendation,
     SameCurrencyPolicy,
+    StripePricePreview,
 )
+
+HTTP_STATUS_UNAUTHORIZED = 401
+HTTP_STATUS_PAYMENT_REQUIRED = 402
+HTTP_STATUS_NOT_FOUND = 404
+HTTP_STATUS_TOO_MANY_REQUESTS = 429
+HTTP_STATUS_UNPROCESSABLE_ENTITY = 422
+OPTIM_MAX_PER_PAGE = 100
+OPTIM_MIN_PERCENT_ASSIGNED_VARIANT = 0.0
+OPTIM_MAX_PERCENT_ASSIGNED_VARIANT = 100.0
 
 _has_stripe = find_spec('stripe') is not None
 
 if _has_stripe:
-    from fairx import optim, stripe
+    from fairx import optim, stripe as fairx_stripe
 
 if TYPE_CHECKING:
     import sys
 
     from pydantic.types import PositiveFloat
+    import stripe
 
     if sys.version_info >= (3, 11):
         from typing import Unpack
@@ -103,18 +113,18 @@ class Client:
             )
             status = e.response.status_code
 
-            if status == status_codes.unauthorized:
+            if status == HTTP_STATUS_UNAUTHORIZED:
                 if error_response.error == 'Missing API key':
                     raise exceptions.MissingApiKeyError from e
                 if error_response.error == 'Invalid API key':
                     raise exceptions.InvalidApiKeyError from e
-            if status == status_codes.payment_required:
+            if status == HTTP_STATUS_PAYMENT_REQUIRED:
                 raise exceptions.ExpiredApiKeyError from e
-            if status == status_codes.too_many_requests:
+            if status == HTTP_STATUS_TOO_MANY_REQUESTS:
                 raise exceptions.RateLimitExceededError from e
-            if status == status_codes.unprocessable_entity:
+            if status == HTTP_STATUS_UNPROCESSABLE_ENTITY:
                 raise exceptions.InvalidAmountError from e
-            if status == status_codes.not_found:
+            if status == HTTP_STATUS_NOT_FOUND:
                 if error_response.error == 'Source country not found':
                     raise exceptions.InvalidSourceCountryError from e
                 if error_response.error == 'Target country not found':
@@ -129,16 +139,16 @@ class Client:
         if e.response is None:
             raise e
         status = e.response.status_code
-        if status == status_codes.unauthorized:
+        if status == HTTP_STATUS_UNAUTHORIZED:
             body = e.response.json()
             if body.get('error') == 'Missing API key':
                 raise exceptions.MissingApiKeyError from e
             raise exceptions.InvalidApiKeyError from e
-        if status == status_codes.payment_required:
+        if status == HTTP_STATUS_PAYMENT_REQUIRED:
             raise exceptions.ExpiredApiKeyError from e
-        if status == status_codes.too_many_requests:
+        if status == HTTP_STATUS_TOO_MANY_REQUESTS:
             raise exceptions.RateLimitExceededError from e
-        if status == status_codes.not_found:
+        if status == HTTP_STATUS_NOT_FOUND:
             if '/historical-prices' in path:
                 raise exceptions.OptimHistoricalPriceNotFoundError from e
             if '/recommendations' in path:
@@ -151,14 +161,17 @@ class Client:
         if page < 1:
             msg = f'page must be at least 1; got {page}'
             raise exceptions.OptimInvalidPaginationError(msg)
-        if per_page < 1 or per_page > 100:
-            msg = f'per_page must be between 1 and 100; got {per_page}'
+        if per_page < 1 or per_page > OPTIM_MAX_PER_PAGE:
+            msg = (
+                f'per_page must be between 1 and {OPTIM_MAX_PER_PAGE}; '
+                f'got {per_page}'
+            )
             raise exceptions.OptimInvalidPaginationError(msg)
 
     @staticmethod
     def _validate_optim_non_negative(
         field_name: str,
-        value: float | int,
+        value: float,
         *,
         error_type: type[
             exceptions.OptimInvalidPriceError
@@ -166,14 +179,22 @@ class Client:
         ],
     ) -> None:
         if value < 0:
-            msg = f'{field_name} must be greater than or equal to 0; got {value}'
+            msg = (
+                f'{field_name} must be greater than or equal to 0; '
+                f'got {value}'
+            )
             raise error_type(msg)
 
     @staticmethod
     def _validate_optim_percent_assigned_variant(value: float) -> None:
-        if value < 0 or value > 100:
+        if (
+            value < OPTIM_MIN_PERCENT_ASSIGNED_VARIANT
+            or value > OPTIM_MAX_PERCENT_ASSIGNED_VARIANT
+        ):
             msg = (
-                'percent_assigned_variant must be between 0 and 100;'
+                'percent_assigned_variant must be between '
+                f'{OPTIM_MIN_PERCENT_ASSIGNED_VARIANT:.0f} and '
+                f'{OPTIM_MAX_PERCENT_ASSIGNED_VARIANT:.0f};'
                 f' got {value}'
             )
             raise exceptions.OptimInvalidPercentAssignedVariantError(msg)
@@ -184,7 +205,7 @@ class Client:
         *,
         field_name: str,
     ) -> str:
-        parsed = value
+        parsed: datetime
         if isinstance(value, str):
             try:
                 parsed = datetime.fromisoformat(
@@ -196,6 +217,8 @@ class Client:
                     f'or datetime object; got {value!r}'
                 )
                 raise exceptions.OptimInvalidTimestampError(msg) from exc
+        else:
+            parsed = value
 
         if parsed.tzinfo is None:
             msg = (
@@ -239,7 +262,10 @@ class Client:
     ) -> list[OptimProduct]:
         self._validate_optim_pagination(page, per_page)
         path = '/v1/optim/products'
-        params: dict[str, str | int] = {'page': page, 'per_page': per_page}
+        params: dict[str, str] = {
+            'page': str(page),
+            'per_page': str(per_page),
+        }
         if product_category is not None:
             params['product_category'] = product_category
         if search is not None:
@@ -358,7 +384,10 @@ class Client:
     ) -> list[HistoricalPricePoint]:
         self._validate_optim_pagination(page, per_page)
         path = f'/v1/optim/products/{product_id}/historical-prices'
-        params: dict[str, str | int] = {'page': page, 'per_page': per_page}
+        params: dict[str, str] = {
+            'page': str(page),
+            'per_page': str(per_page),
+        }
         if country_code is not None:
             params['country_code'] = country_code
         if order_by is not None:
@@ -470,7 +499,10 @@ class Client:
     ) -> list[PriceRecommendation]:
         self._validate_optim_pagination(page, per_page)
         path = f'/v1/optim/products/{product_id}/recommendations'
-        params: dict[str, str | int] = {'page': page, 'per_page': per_page}
+        params: dict[str, str] = {
+            'page': str(page),
+            'per_page': str(per_page),
+        }
         if country_code is not None:
             params['country_code'] = country_code
         if order_by is not None:
@@ -509,10 +541,10 @@ class Client:
             transaction_country: str,
             *,
             add_metadata: bool = False,
-            **kwargs: Unpack[stripe.CheckoutCreateParams],
+            **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
         ) -> None:
             """Self wrapper for stripe create_checkout_session"""
-            stripe.create_checkout_session(
+            fairx_stripe.create_checkout_session(
                 client=self,
                 source_country=source_country,
                 transaction_country=transaction_country,
@@ -530,7 +562,7 @@ class Client:
             same_currency_policy: SameCurrencyPolicy = 'preserve_source',
         ) -> None:
             """Self wrapper for stripe update"""
-            stripe.update_multicurrency_prices(
+            fairx_stripe.update_multicurrency_prices(
                 client=self,
                 price_id=price_id,
                 new_amount=new_amount,
@@ -580,7 +612,7 @@ class Client:
             transaction_country: str,
             *,
             add_metadata: bool = False,
-            **kwargs: Unpack[stripe.CheckoutCreateParams],
+            **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
         ) -> stripe.checkout.Session:
             return optim.stripe_create_checkout_session(
                 client=self,
