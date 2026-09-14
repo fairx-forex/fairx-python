@@ -19,7 +19,7 @@ class _CountryData(TypedDict):
 
 
 def countries_for_currency(currency_code: str) -> list[str]:
-    """Return all alpha-3 country codes whose currency matches currency_code."""
+    """Return alpha-3 country codes whose currency matches the input."""
     target = currency_code.upper()
     return [
         code

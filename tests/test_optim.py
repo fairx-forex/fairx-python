@@ -3,8 +3,9 @@ Stripe price optimization, checkout, and onboarding helpers."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import datetime, timezone
-from typing import Any, Iterator
+from typing import Any
 from unittest.mock import MagicMock
 
 import niquests_mock as niquests_mock_module
@@ -27,8 +28,6 @@ from tests.optim_test_fixtures import (
     PRICE_ID,
     PRODUCT_DATA,
     PRODUCT_ID,
-    RECOMMENDATION_DEU,
-    RECOMMENDATION_USA,
 )
 
 pytest_plugins = [
@@ -75,7 +74,11 @@ class TestParseAmountFromStripe:
         assert parse_amount_from_stripe(2999, 'kwd') == 2.999
 
     def test_round_trip_with_format_amount_for_stripe(self) -> None:
-        for amount, currency in [(19.99, 'usd'), (1000.0, 'jpy'), (2.999, 'kwd')]:
+        for amount, currency in [
+            (19.99, 'usd'),
+            (1000.0, 'jpy'),
+            (2.999, 'kwd'),
+        ]:
             assert (
                 parse_amount_from_stripe(
                     format_amount_for_stripe(amount, currency), currency
@@ -166,7 +169,9 @@ class TestOptimHistoricalPriceCRUD:
     def test_update_historical_price(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        hp = client.optim_update_historical_price(PRODUCT_ID, PRICE_ID, price=34.99)
+        hp = client.optim_update_historical_price(
+            PRODUCT_ID, PRICE_ID, price=34.99
+        )
         assert hp.price == 34.99
         assert isinstance(hp.updated_at, datetime)
 
@@ -267,7 +272,9 @@ class TestOptimRecommendations:
 
 
 class TestOptimValidation:
-    def test_list_products_rejects_page_below_one(self, client: Client) -> None:
+    def test_list_products_rejects_page_below_one(
+        self, client: Client
+    ) -> None:
         with pytest.raises(exceptions.OptimInvalidPaginationError) as exc_info:
             client.optim_list_products(page=0)
         assert str(exc_info.value) == 'page must be at least 1; got 0'
@@ -277,7 +284,10 @@ class TestOptimValidation:
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidPaginationError) as exc_info:
             client.optim_get_recommendations(PRODUCT_ID, per_page=101)
-        assert str(exc_info.value) == 'per_page must be between 1 and 100; got 101'
+        assert (
+            str(exc_info.value)
+            == 'per_page must be between 1 and 100; got 101'
+        )
 
     def test_create_historical_price_rejects_negative_price(
         self, client: Client
@@ -290,7 +300,10 @@ class TestOptimValidation:
                 '2024-01-01T00:00:00+00:00',
                 100.0,
             )
-        assert str(exc_info.value) == 'price must be greater than or equal to 0; got -1.0'
+        assert (
+            str(exc_info.value)
+            == 'price must be greater than or equal to 0; got -1.0'
+        )
 
     def test_create_historical_price_rejects_negative_counts(
         self, client: Client
@@ -337,7 +350,9 @@ class TestOptimValidation:
             def json() -> dict[str, object]:
                 return {'result': HISTORICAL_PRICE_DATA}
 
-        monkeypatch.setattr(client.http_client, 'post', lambda *args, **kwargs: FakeResponse())
+        monkeypatch.setattr(
+            client.http_client, 'post', lambda *args, **kwargs: FakeResponse()
+        )
 
         client.optim_create_historical_price(
             PRODUCT_ID,
@@ -381,7 +396,7 @@ class TestOptimValidation:
                 100.0,
             )
         assert str(exc_info.value) == (
-            "start_date must include timezone information; got datetime.datetime(2024, 1, 1, 0, 0)"
+            'start_date must include timezone information; got datetime.datetime(2024, 1, 1, 0, 0)'
         )
 
 
@@ -588,7 +603,9 @@ class TestOptimStripeCheckout:
             client.optim_stripe_create_checkout_session(
                 PRODUCT_ID,
                 'DEU',
-                line_items=[{'price_data': {'product': 'p', 'currency': 'eur'}}],
+                line_items=[
+                    {'price_data': {'product': 'p', 'currency': 'eur'}}
+                ],
             )
 
     def test_raises_when_unit_amount_decimal_included(
@@ -601,7 +618,12 @@ class TestOptimStripeCheckout:
                 PRODUCT_ID,
                 'DEU',
                 line_items=[
-                    {'price_data': {'product': 'p', 'unit_amount_decimal': '25.00'}}
+                    {
+                        'price_data': {
+                            'product': 'p',
+                            'unit_amount_decimal': '25.00',
+                        }
+                    }
                 ],
             )
 
@@ -615,7 +637,9 @@ class TestOptimStripeCheckout:
             client.optim_stripe_create_checkout_session(
                 PRODUCT_ID,
                 'DEU',
-                line_items=[{'price_data': {'product': 'p', 'unit_amount': 2500}}],
+                line_items=[
+                    {'price_data': {'product': 'p', 'unit_amount': 2500}}
+                ],
             )
 
     def test_sets_currency_and_unit_amount_from_recommendation(
@@ -722,12 +746,14 @@ class TestOptimOnboarding:
             @staticmethod
             def update(price_id: str, params: dict) -> object:
                 import stripe as _stripe
+
                 return _stripe.Price.modify(price_id, **params)
 
         class FakeStripeCheckoutSessionsService:
             @staticmethod
             def create(params: dict) -> object:
                 import stripe as _stripe
+
                 return _stripe.checkout.Session.create(**params)
 
         usd_price = _make_fake_stripe_price(2999, 'usd')
@@ -812,9 +838,13 @@ class TestOptimOnboarding:
                 {**HISTORICAL_PRICE_DATA, 'country_code': country_code}
             )
 
-        monkeypatch.setattr(client, 'optim_create_historical_price', fake_create_hp)
+        monkeypatch.setattr(
+            client, 'optim_create_historical_price', fake_create_hp
+        )
         # only include the active USD price for this test
-        self._inactive_price.unit_amount = None  # disable inactive price effect
+        self._inactive_price.unit_amount = (
+            None  # disable inactive price effect
+        )
 
         result = client.optim_sync_stripe_prices(
             PRODUCT_ID, 'prod_test', include_inactive=False
@@ -843,7 +873,9 @@ class TestOptimOnboarding:
                 {**HISTORICAL_PRICE_DATA, 'country_code': country_code}
             )
 
-        monkeypatch.setattr(client, 'optim_create_historical_price', fake_create_hp)
+        monkeypatch.setattr(
+            client, 'optim_create_historical_price', fake_create_hp
+        )
         self._inactive_price.unit_amount = None
 
         # GBR uses GBP not USD, so only USA should match
@@ -875,7 +907,9 @@ class TestOptimOnboarding:
                 {**HISTORICAL_PRICE_DATA, 'country_code': country_code}
             )
 
-        monkeypatch.setattr(client, 'optim_create_historical_price', fake_create_hp)
+        monkeypatch.setattr(
+            client, 'optim_create_historical_price', fake_create_hp
+        )
 
         # patch the price to also have EUR in currency_options
         eur_opts = MagicMock()
@@ -912,7 +946,9 @@ class TestOptimOnboarding:
                 {**HISTORICAL_PRICE_DATA, 'country_code': country_code}
             )
 
-        monkeypatch.setattr(client, 'optim_create_historical_price', fake_create_hp)
+        monkeypatch.setattr(
+            client, 'optim_create_historical_price', fake_create_hp
+        )
         self._usd_price.currency_options = {}
         self._inactive_price.currency_options = {}
 

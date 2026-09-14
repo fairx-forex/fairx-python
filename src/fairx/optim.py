@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
-
-import stripe
 
 from fairx import exceptions
 from fairx.country_data import countries_for_currency
@@ -29,6 +26,10 @@ from fairx.stripe import (
 if TYPE_CHECKING:
     import sys
 
+    from collections.abc import Sequence
+
+    import stripe
+
     from fairx.client import Client
 
     if sys.version_info >= (3, 11):
@@ -43,13 +44,15 @@ class PricingProvider(Protocol):
     def preview(
         self,
         recommendations: list[PriceRecommendation],
-    ) -> Sequence[object]: ...
+    ) -> Sequence[object]:
+        """Convert recommendations to provider-specific previews."""
 
     def apply(
         self,
         recommendations: list[PriceRecommendation],
         provider_price_id: str,
-    ) -> None: ...
+    ) -> None:
+        """Apply recommendations to an existing provider price."""
 
     def checkout(
         self,
@@ -58,16 +61,21 @@ class PricingProvider(Protocol):
         *,
         add_metadata: bool,
         options: dict[str, Any],
-    ) -> object: ...
+    ) -> object:
+        """Create a provider checkout using the recommendation."""
 
 
 class StripeOptimAdapter:
+    """Stripe implementation of the FairX pricing provider interface."""
+
     def __init__(self, api_key: str | None) -> None:
+        """Create an adapter backed by the configured Stripe client."""
         self._stripe_client = _get_stripe_client(api_key)
 
     def preview(
         self, recommendations: list[PriceRecommendation]
     ) -> list[StripePricePreview]:
+        """Convert FairX recommendations to Stripe currency amounts."""
         result = []
         for rec in recommendations:
             currency = country_to_currency_code(rec.country_code)
@@ -88,6 +96,7 @@ class StripeOptimAdapter:
         recommendations: list[PriceRecommendation],
         provider_price_id: str,
     ) -> None:
+        """Update a Stripe price's currency options from recommendations."""
         # Group countries by currency; resolve to one amount per currency.
         by_currency: dict[str, list[CountryAmount]] = {}
         for rec in recommendations:
@@ -117,6 +126,7 @@ class StripeOptimAdapter:
         add_metadata: bool,
         options: dict[str, Any],
     ) -> stripe.checkout.Session:
+        """Create a Stripe checkout session with a FairX-derived price."""
         stripe_client = self._stripe_client
 
         if not (line_items := options.get('line_items')):
@@ -131,7 +141,7 @@ class StripeOptimAdapter:
                 raise exceptions.StripeCurrencyIncludedError
             if 'unit_amount_decimal' in price_data:
                 raise exceptions.StripeUnitAmountDecimalIncludedError
-            # unit_amount is forbidden — FairX provides it from the recommendation
+            # FairX supplies unit_amount from the recommendation.
             if 'unit_amount' in price_data:
                 raise exceptions.StripeUnitAmountIncludedError
 
@@ -163,6 +173,7 @@ def preview_stripe_prices(
     per_page: int = 20,
     country_code: str | None = None,
 ) -> list[StripePricePreview]:
+    """Return Stripe-ready previews for a product's recommendations."""
     recommendations = client.optim_get_recommendations(
         product_id, page=page, per_page=per_page, country_code=country_code
     )
@@ -171,7 +182,7 @@ def preview_stripe_prices(
     )
 
 
-def apply_stripe_prices(
+def apply_stripe_prices(  # noqa: PLR0913
     client: Client,
     product_id: str,
     stripe_price_id: str,
@@ -180,6 +191,7 @@ def apply_stripe_prices(
     per_page: int = 20,
     country_code: str | None = None,
 ) -> None:
+    """Apply a product's recommendations to a Stripe catalog price."""
     recommendations = client.optim_get_recommendations(
         product_id, page=page, per_page=per_page, country_code=country_code
     )
@@ -196,6 +208,7 @@ def stripe_create_checkout_session(
     add_metadata: bool = False,
     **kwargs: Unpack[CheckoutCreateParams],
 ) -> stripe.checkout.Session:
+    """Create a Stripe checkout session using a country recommendation."""
     # validate before the API round-trip — same ordering as API 1
     line_items = kwargs.get('line_items')
     if not line_items:
@@ -230,6 +243,7 @@ def create_product_from_stripe(
     *,
     product_name: str | None = None,
 ) -> OptimProduct:
+    """Register a Stripe product in FairX Optim."""
     stripe_client = _get_stripe_client(client.settings.stripe_api_key)
     stripe_product = stripe_client.products.retrieve(stripe_product_id)
     name = product_name if product_name is not None else stripe_product.name
@@ -245,6 +259,7 @@ def sync_stripe_prices(  # noqa: PLR0913
     include_inactive: bool = True,
     percent_assigned_variant: float = 100.0,
 ) -> list[HistoricalPricePoint]:
+    """Import fixed Stripe prices as FairX historical price points."""
     stripe_client = _get_stripe_client(client.settings.stripe_api_key)
 
     list_params: dict[str, Any] = {

@@ -82,6 +82,14 @@ runtime-evaluated-base-classes = [
   "ARG",  # unused arguments are necessary for fixtures
   "PLR0913",  # mocks can cause many arguments in tests
   "PLR2004",  # magic numbers are fine in tests
+  "ANN401",  # mocks may need dynamically typed arguments
+  "D",  # test names and fixtures are self-documenting
+  "DTZ001",  # naive datetimes are intentional validation inputs
+  "E501",  # assertion messages and test data may be long
+  "PLC0415",  # test doubles may use scoped imports
+  "RUF012",  # immutable-by-convention fixture data is acceptable
+  "TC002",  # test fixtures require runtime imports
+  "TC003",  # test fixtures require runtime imports
 ]
 
 [tool.uv]

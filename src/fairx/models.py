@@ -46,6 +46,8 @@ class ConvertErrorResponse(BaseModel):
 
 
 class OptimProduct(BaseModel):
+    """A product configured for FairX price optimization."""
+
     customer_id: str
     product_id: str
     product_category: str
@@ -55,6 +57,11 @@ class OptimProduct(BaseModel):
 
 
 class HistoricalPricePoint(BaseModel):
+    """
+    An observed product price and its sales performance.
+    This is used to populate historical pricing data for FairX's optimization algorithms.
+    """
+
     customer_id: str
     product_id: str
     price_id: str
@@ -69,6 +76,8 @@ class HistoricalPricePoint(BaseModel):
 
 
 class PriceRecommendation(BaseModel):
+    """A FairX-recommended price for a product and country."""
+
     customer_id: str
     product_id: str
     country_code: str
@@ -78,6 +87,8 @@ class PriceRecommendation(BaseModel):
 
 
 class StripePricePreview(BaseModel):
+    """A FairX recommendation converted to Stripe's minor currency unit."""
+
     country_code: str
     currency: str
     recommended_price: float

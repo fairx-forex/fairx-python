@@ -122,6 +122,7 @@ class StripeUnitAmountIncludedError(StripeInputError):
     """Raised when unit_amount is set on optim checkout; FairX provides it"""
 
     def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message."""
         super().__init__(
             'Do not specify price_data.unit_amount when using'
             ' optim_stripe_create_checkout_session;'

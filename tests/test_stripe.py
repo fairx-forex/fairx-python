@@ -60,7 +60,7 @@ class TestResolveAmounts:
         assert resolve_amounts(amounts, 'median') == 925.0
 
     def test_median_strategy_even_number_of_amounts(self) -> None:
-        """Validate that 'median' strategy returns the average of two middle amounts for even number of amounts"""  # noqa: E501
+        """Validate that 'median' strategy returns the average of two middle amounts for even number of amounts"""
         amounts = [
             CountryAmount(country='A', amount=10.0),
             CountryAmount(country='B', amount=40.0),

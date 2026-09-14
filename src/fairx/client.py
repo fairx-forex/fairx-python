@@ -35,13 +35,15 @@ OPTIM_MAX_PERCENT_ASSIGNED_VARIANT = 100.0
 _has_stripe = find_spec('stripe') is not None
 
 if _has_stripe:
-    from fairx import optim, stripe as fairx_stripe
+    from fairx import optim
+    from fairx import stripe as fairx_stripe
 
 if TYPE_CHECKING:
     import sys
 
-    from pydantic.types import PositiveFloat
     import stripe
+
+    from pydantic.types import PositiveFloat
 
     if sys.version_info >= (3, 11):
         from typing import Unpack
@@ -132,9 +134,7 @@ class Client:
 
             raise
 
-    def _raise_for_optim_http_error(
-        self, e: HTTPError, path: str
-    ) -> NoReturn:
+    def _raise_for_optim_http_error(self, e: HTTPError, path: str) -> NoReturn:
         # maps optim endpoint HTTP errors to typed SDK exceptions
         if e.response is None:
             raise e
@@ -180,8 +180,7 @@ class Client:
     ) -> None:
         if value < 0:
             msg = (
-                f'{field_name} must be greater than or equal to 0; '
-                f'got {value}'
+                f'{field_name} must be greater than or equal to 0; got {value}'
             )
             raise error_type(msg)
 
@@ -208,9 +207,7 @@ class Client:
         parsed: datetime
         if isinstance(value, str):
             try:
-                parsed = datetime.fromisoformat(
-                    value.replace('Z', '+00:00')
-                )
+                parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
             except ValueError as exc:
                 msg = (
                     f'{field_name} must be a valid ISO 8601 datetime string '
@@ -234,6 +231,7 @@ class Client:
         product_name: str,
         product_category: str,
     ) -> OptimProduct:
+        """Create a product for FairX price optimization."""
         path = '/v1/optim/products'
         response = self.http_client.post(
             path,
@@ -248,7 +246,7 @@ class Client:
         except HTTPError as e:
             self._raise_for_optim_http_error(e, path)
 
-    def optim_list_products(
+    def optim_list_products(  # noqa: PLR0913
         self,
         *,
         page: int = 1,
@@ -257,9 +255,11 @@ class Client:
         search: str | None = None,
         order_by: Literal[
             'product_name', 'product_category', 'created_at', 'updated_at'
-        ] | None = None,
+        ]
+        | None = None,
         order_by_direction: Literal['asc', 'desc'] = 'desc',
     ) -> list[OptimProduct]:
+        """List Optim products with optional filters and ordering."""
         self._validate_optim_pagination(page, per_page)
         path = '/v1/optim/products'
         params: dict[str, str] = {
@@ -284,6 +284,7 @@ class Client:
             self._raise_for_optim_http_error(e, path)
 
     def optim_get_product(self, product_id: str) -> OptimProduct:
+        """Retrieve an Optim product by its FairX product ID."""
         path = f'/v1/optim/products/{product_id}'
         response = self.http_client.get(path)
         try:
@@ -299,6 +300,7 @@ class Client:
         product_name: str | None = None,
         product_category: str | None = None,
     ) -> OptimProduct:
+        """Update the provided fields of an Optim product."""
         path = f'/v1/optim/products/{product_id}'
         body: dict[str, str] = {}
         if product_name is not None:
@@ -313,6 +315,7 @@ class Client:
             self._raise_for_optim_http_error(e, path)
 
     def optim_delete_product(self, product_id: str) -> None:
+        """Delete an Optim product by its FairX product ID."""
         path = f'/v1/optim/products/{product_id}'
         response = self.http_client.delete(path)
         try:
@@ -331,6 +334,7 @@ class Client:
         impression_count: int = 0,
         sales_count: int = 0,
     ) -> HistoricalPricePoint:
+        """Create an observed price record for an Optim product."""
         self._validate_optim_non_negative(
             'price', price, error_type=exceptions.OptimInvalidPriceError
         )
@@ -344,9 +348,7 @@ class Client:
             sales_count,
             error_type=exceptions.OptimInvalidCountError,
         )
-        self._validate_optim_percent_assigned_variant(
-            percent_assigned_variant
-        )
+        self._validate_optim_percent_assigned_variant(percent_assigned_variant)
         path = f'/v1/optim/products/{product_id}/historical-prices'
         start_date_value = self._normalize_optim_timestamp(
             start_date, field_name='start_date'
@@ -370,18 +372,17 @@ class Client:
         except HTTPError as e:
             self._raise_for_optim_http_error(e, path)
 
-    def optim_list_historical_prices(
+    def optim_list_historical_prices(  # noqa: PLR0913
         self,
         product_id: str,
         *,
         page: int = 1,
         per_page: int = 20,
         country_code: str | None = None,
-        order_by: Literal[
-            'start_date', 'updated_at', 'price'
-        ] | None = None,
+        order_by: Literal['start_date', 'updated_at', 'price'] | None = None,
         order_by_direction: Literal['asc', 'desc'] = 'desc',
     ) -> list[HistoricalPricePoint]:
+        """List historical price records for an Optim product."""
         self._validate_optim_pagination(page, per_page)
         path = f'/v1/optim/products/{product_id}/historical-prices'
         params: dict[str, str] = {
@@ -406,9 +407,8 @@ class Client:
     def optim_get_historical_price(
         self, product_id: str, price_id: str
     ) -> HistoricalPricePoint:
-        path = (
-            f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
-        )
+        """Retrieve an Optim historical price record."""
+        path = f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
         response = self.http_client.get(path)
         try:
             response.raise_for_status()
@@ -430,9 +430,8 @@ class Client:
         start_date: str | datetime | None = None,
         percent_assigned_variant: float | None = None,
     ) -> HistoricalPricePoint:
-        path = (
-            f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
-        )
+        """Update fields on an Optim historical price record."""
+        path = f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
         body: dict[str, object] = {}
         if price is not None:
             self._validate_optim_non_negative(
@@ -476,27 +475,26 @@ class Client:
     def optim_delete_historical_price(
         self, product_id: str, price_id: str
     ) -> None:
-        path = (
-            f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
-        )
+        """Delete an Optim historical price record."""
+        path = f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
         response = self.http_client.delete(path)
         try:
             response.raise_for_status()
         except HTTPError as e:
             self._raise_for_optim_http_error(e, path)
 
-    def optim_get_recommendations(
+    def optim_get_recommendations(  # noqa: PLR0913
         self,
         product_id: str,
         *,
         page: int = 1,
         per_page: int = 20,
         country_code: str | None = None,
-        order_by: Literal[
-            'updated_at', 'country_code', 'price_recommendation'
-        ] | None = None,
+        order_by: Literal['updated_at', 'country_code', 'price_recommendation']
+        | None = None,
         order_by_direction: Literal['asc', 'desc'] = 'desc',
     ) -> list[PriceRecommendation]:
+        """List FairX price recommendations for an Optim product."""
         self._validate_optim_pagination(page, per_page)
         path = f'/v1/optim/products/{product_id}/recommendations'
         params: dict[str, str] = {
@@ -521,6 +519,7 @@ class Client:
     def optim_get_recommendation(
         self, product_id: str, country_code: str
     ) -> PriceRecommendation:
+        """Retrieve a country-specific FairX price recommendation."""
         path = (
             f'/v1/optim/products/{product_id}/recommendations/{country_code}'
         )
@@ -580,6 +579,7 @@ class Client:
             per_page: int = 20,
             country_code: str | None = None,
         ) -> list[StripePricePreview]:
+            """Preview FairX recommendations as Stripe currency amounts."""
             return optim.preview_stripe_prices(
                 client=self,
                 product_id=product_id,
@@ -597,6 +597,7 @@ class Client:
             per_page: int = 20,
             country_code: str | None = None,
         ) -> None:
+            """Apply FairX recommendations to a Stripe catalog price."""
             optim.apply_stripe_prices(
                 client=self,
                 product_id=product_id,
@@ -614,6 +615,7 @@ class Client:
             add_metadata: bool = False,
             **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
         ) -> stripe.checkout.Session:
+            """Create a FairX-priced Stripe checkout session."""
             return optim.stripe_create_checkout_session(
                 client=self,
                 product_id=product_id,
@@ -629,6 +631,7 @@ class Client:
             *,
             product_name: str | None = None,
         ) -> OptimProduct:
+            """Create an Optim product from a Stripe product."""
             return optim.create_product_from_stripe(
                 client=self,
                 stripe_product_id=stripe_product_id,
@@ -645,6 +648,7 @@ class Client:
             include_inactive: bool = True,
             percent_assigned_variant: float = 100.0,
         ) -> list[HistoricalPricePoint]:
+            """Import Stripe price history into FairX Optim."""
             return optim.sync_stripe_prices(
                 client=self,
                 product_id=product_id,
