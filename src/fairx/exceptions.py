@@ -133,6 +133,30 @@ class OptimError(FairXError):
     """Base class for Optim API exceptions"""
 
 
+class OptimValidationError(OptimError, DataValidationError):
+    """Base class for invalid Optim client input"""
+
+
+class OptimInvalidPriceError(OptimValidationError):
+    """Exception raised for invalid Optim price input"""
+
+
+class OptimInvalidPercentAssignedVariantError(OptimValidationError):
+    """Exception raised for invalid percent_assigned_variant input"""
+
+
+class OptimInvalidCountError(OptimValidationError):
+    """Exception raised for invalid Optim count input"""
+
+
+class OptimInvalidPaginationError(OptimValidationError):
+    """Exception raised for invalid Optim pagination input"""
+
+
+class OptimInvalidTimestampError(OptimValidationError):
+    """Exception raised for invalid Optim timestamp input"""
+
+
 class OptimProductNotFoundError(OptimError):
     """Exception raised when a FairX Optim product is not found"""
 

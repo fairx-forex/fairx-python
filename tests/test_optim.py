@@ -105,6 +105,7 @@ class TestOptimProductCRUD:
         assert len(products) == 1
         assert isinstance(products[0], OptimProduct)
         assert products[0].customer_id == CUSTOMER_ID
+        assert isinstance(products[0].created_at, datetime)
 
     def test_get_product(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
@@ -146,6 +147,7 @@ class TestOptimHistoricalPriceCRUD:
         assert isinstance(hp, HistoricalPricePoint)
         assert hp.price == 29.99
         assert hp.country_code == 'USA'
+        assert isinstance(hp.start_date, datetime)
 
     def test_list_historical_prices(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
@@ -159,12 +161,14 @@ class TestOptimHistoricalPriceCRUD:
     ) -> None:
         hp = client.optim_get_historical_price(PRODUCT_ID, PRICE_ID)
         assert hp.price_id == PRICE_ID
+        assert isinstance(hp.created_at, datetime)
 
     def test_update_historical_price(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
         hp = client.optim_update_historical_price(PRODUCT_ID, PRICE_ID, price=34.99)
         assert hp.price == 34.99
+        assert isinstance(hp.updated_at, datetime)
 
     def test_create_historical_price_accepts_datetime(
         self, client: Client, monkeypatch: pytest.MonkeyPatch
@@ -259,6 +263,126 @@ class TestOptimRecommendations:
         assert isinstance(rec, PriceRecommendation)
         assert rec.country_code == 'DEU'
         assert rec.price_recommendation == 25.00
+        assert isinstance(rec.updated_at, datetime)
+
+
+class TestOptimValidation:
+    def test_list_products_rejects_page_below_one(self, client: Client) -> None:
+        with pytest.raises(exceptions.OptimInvalidPaginationError) as exc_info:
+            client.optim_list_products(page=0)
+        assert str(exc_info.value) == 'page must be at least 1; got 0'
+
+    def test_list_recommendations_rejects_per_page_above_max(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidPaginationError) as exc_info:
+            client.optim_get_recommendations(PRODUCT_ID, per_page=101)
+        assert str(exc_info.value) == 'per_page must be between 1 and 100; got 101'
+
+    def test_create_historical_price_rejects_negative_price(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidPriceError) as exc_info:
+            client.optim_create_historical_price(
+                PRODUCT_ID,
+                -1.0,
+                'USA',
+                '2024-01-01T00:00:00+00:00',
+                100.0,
+            )
+        assert str(exc_info.value) == 'price must be greater than or equal to 0; got -1.0'
+
+    def test_create_historical_price_rejects_negative_counts(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidCountError) as exc_info:
+            client.optim_create_historical_price(
+                PRODUCT_ID,
+                29.99,
+                'USA',
+                '2024-01-01T00:00:00+00:00',
+                100.0,
+                impression_count=-1,
+            )
+        assert str(exc_info.value) == (
+            'impression_count must be greater than or equal to 0; got -1'
+        )
+
+    def test_create_historical_price_rejects_percent_out_of_bounds(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(
+            exceptions.OptimInvalidPercentAssignedVariantError
+        ) as exc_info:
+            client.optim_create_historical_price(
+                PRODUCT_ID,
+                29.99,
+                'USA',
+                '2024-01-01T00:00:00+00:00',
+                101.0,
+            )
+        assert str(exc_info.value) == (
+            'percent_assigned_variant must be between 0 and 100; got 101.0'
+        )
+
+    def test_create_historical_price_accepts_percent_bounds(
+        self, client: Client, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class FakeResponse:
+            @staticmethod
+            def raise_for_status() -> None:
+                return None
+
+            @staticmethod
+            def json() -> dict[str, object]:
+                return {'result': HISTORICAL_PRICE_DATA}
+
+        monkeypatch.setattr(client.http_client, 'post', lambda *args, **kwargs: FakeResponse())
+
+        client.optim_create_historical_price(
+            PRODUCT_ID,
+            29.99,
+            'USA',
+            '2024-01-01T00:00:00+00:00',
+            0.0,
+        )
+        client.optim_create_historical_price(
+            PRODUCT_ID,
+            29.99,
+            'USA',
+            '2024-01-01T00:00:00+00:00',
+            100.0,
+        )
+
+    def test_create_historical_price_rejects_invalid_timestamp(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidTimestampError) as exc_info:
+            client.optim_create_historical_price(
+                PRODUCT_ID,
+                29.99,
+                'USA',
+                '2024-01-01',
+                100.0,
+            )
+        assert str(exc_info.value) == (
+            "start_date must include timezone information; got '2024-01-01'"
+        )
+
+    def test_create_historical_price_rejects_naive_datetime(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidTimestampError) as exc_info:
+            client.optim_create_historical_price(
+                PRODUCT_ID,
+                29.99,
+                'USA',
+                datetime(2024, 1, 1),
+                100.0,
+            )
+        assert str(exc_info.value) == (
+            "start_date must include timezone information; got datetime.datetime(2024, 1, 1, 0, 0)"
+        )
 
 
 # ---------------------------------------------------------------------------

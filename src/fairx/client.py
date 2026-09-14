@@ -146,6 +146,66 @@ class Client:
             raise exceptions.OptimProductNotFoundError from e
         raise e
 
+    @staticmethod
+    def _validate_optim_pagination(page: int, per_page: int) -> None:
+        if page < 1:
+            msg = f'page must be at least 1; got {page}'
+            raise exceptions.OptimInvalidPaginationError(msg)
+        if per_page < 1 or per_page > 100:
+            msg = f'per_page must be between 1 and 100; got {per_page}'
+            raise exceptions.OptimInvalidPaginationError(msg)
+
+    @staticmethod
+    def _validate_optim_non_negative(
+        field_name: str,
+        value: float | int,
+        *,
+        error_type: type[
+            exceptions.OptimInvalidPriceError
+            | exceptions.OptimInvalidCountError
+        ],
+    ) -> None:
+        if value < 0:
+            msg = f'{field_name} must be greater than or equal to 0; got {value}'
+            raise error_type(msg)
+
+    @staticmethod
+    def _validate_optim_percent_assigned_variant(value: float) -> None:
+        if value < 0 or value > 100:
+            msg = (
+                'percent_assigned_variant must be between 0 and 100;'
+                f' got {value}'
+            )
+            raise exceptions.OptimInvalidPercentAssignedVariantError(msg)
+
+    @staticmethod
+    def _normalize_optim_timestamp(
+        value: str | datetime,
+        *,
+        field_name: str,
+    ) -> str:
+        parsed = value
+        if isinstance(value, str):
+            try:
+                parsed = datetime.fromisoformat(
+                    value.replace('Z', '+00:00')
+                )
+            except ValueError as exc:
+                msg = (
+                    f'{field_name} must be a valid ISO 8601 datetime string '
+                    f'or datetime object; got {value!r}'
+                )
+                raise exceptions.OptimInvalidTimestampError(msg) from exc
+
+        if parsed.tzinfo is None:
+            msg = (
+                f'{field_name} must include timezone information;'
+                f' got {value!r}'
+            )
+            raise exceptions.OptimInvalidTimestampError(msg)
+
+        return parsed.isoformat()
+
     def optim_create_product(
         self,
         product_name: str,
@@ -177,6 +237,7 @@ class Client:
         ] | None = None,
         order_by_direction: Literal['asc', 'desc'] = 'desc',
     ) -> list[OptimProduct]:
+        self._validate_optim_pagination(page, per_page)
         path = '/v1/optim/products'
         params: dict[str, str | int] = {'page': page, 'per_page': per_page}
         if product_category is not None:
@@ -244,11 +305,25 @@ class Client:
         impression_count: int = 0,
         sales_count: int = 0,
     ) -> HistoricalPricePoint:
+        self._validate_optim_non_negative(
+            'price', price, error_type=exceptions.OptimInvalidPriceError
+        )
+        self._validate_optim_non_negative(
+            'impression_count',
+            impression_count,
+            error_type=exceptions.OptimInvalidCountError,
+        )
+        self._validate_optim_non_negative(
+            'sales_count',
+            sales_count,
+            error_type=exceptions.OptimInvalidCountError,
+        )
+        self._validate_optim_percent_assigned_variant(
+            percent_assigned_variant
+        )
         path = f'/v1/optim/products/{product_id}/historical-prices'
-        start_date_value = (
-            start_date.isoformat()
-            if isinstance(start_date, datetime)
-            else start_date
+        start_date_value = self._normalize_optim_timestamp(
+            start_date, field_name='start_date'
         )
         response = self.http_client.post(
             path,
@@ -281,6 +356,7 @@ class Client:
         ] | None = None,
         order_by_direction: Literal['asc', 'desc'] = 'desc',
     ) -> list[HistoricalPricePoint]:
+        self._validate_optim_pagination(page, per_page)
         path = f'/v1/optim/products/{product_id}/historical-prices'
         params: dict[str, str | int] = {'page': page, 'per_page': per_page}
         if country_code is not None:
@@ -330,20 +406,34 @@ class Client:
         )
         body: dict[str, object] = {}
         if price is not None:
+            self._validate_optim_non_negative(
+                'price', price, error_type=exceptions.OptimInvalidPriceError
+            )
             body['price'] = price
         if country_code is not None:
             body['country_code'] = country_code
         if impression_count is not None:
+            self._validate_optim_non_negative(
+                'impression_count',
+                impression_count,
+                error_type=exceptions.OptimInvalidCountError,
+            )
             body['impression_count'] = impression_count
         if sales_count is not None:
+            self._validate_optim_non_negative(
+                'sales_count',
+                sales_count,
+                error_type=exceptions.OptimInvalidCountError,
+            )
             body['sales_count'] = sales_count
         if start_date is not None:
-            body['start_date'] = (
-                start_date.isoformat()
-                if isinstance(start_date, datetime)
-                else start_date
+            body['start_date'] = self._normalize_optim_timestamp(
+                start_date, field_name='start_date'
             )
         if percent_assigned_variant is not None:
+            self._validate_optim_percent_assigned_variant(
+                percent_assigned_variant
+            )
             body['percent_assigned_variant'] = percent_assigned_variant
         response = self.http_client.put(path, json=body)
         try:
@@ -378,6 +468,7 @@ class Client:
         ] | None = None,
         order_by_direction: Literal['asc', 'desc'] = 'desc',
     ) -> list[PriceRecommendation]:
+        self._validate_optim_pagination(page, per_page)
         path = f'/v1/optim/products/{product_id}/recommendations'
         params: dict[str, str | int] = {'page': page, 'per_page': per_page}
         if country_code is not None:

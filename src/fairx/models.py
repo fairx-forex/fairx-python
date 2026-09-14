@@ -1,5 +1,6 @@
 """Models defining the shape of data"""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -49,8 +50,8 @@ class OptimProduct(BaseModel):
     product_id: str
     product_category: str
     product_name: str
-    created_at: str
-    updated_at: str
+    created_at: datetime
+    updated_at: datetime
 
 
 class HistoricalPricePoint(BaseModel):
@@ -61,10 +62,10 @@ class HistoricalPricePoint(BaseModel):
     country_code: str
     impression_count: int
     sales_count: int
-    start_date: str
+    start_date: datetime
     percent_assigned_variant: float
-    created_at: str
-    updated_at: str
+    created_at: datetime
+    updated_at: datetime
 
 
 class PriceRecommendation(BaseModel):
@@ -72,8 +73,8 @@ class PriceRecommendation(BaseModel):
     product_id: str
     country_code: str
     price_recommendation: float
-    updated_at: str
-    latest_historical_data_ts: str
+    updated_at: datetime
+    latest_historical_data_ts: datetime
 
 
 class StripePricePreview(BaseModel):
