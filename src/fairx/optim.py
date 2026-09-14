@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -37,23 +38,27 @@ if TYPE_CHECKING:
 
 
 class PricingProvider(Protocol):
-    """Interface for payment provider adapters that consume FairX recommendations."""
+    """Interface for one selected payment provider adapter."""
 
     def preview(
         self,
         recommendations: list[PriceRecommendation],
-    ) -> list[Any]: ...
+    ) -> Sequence[object]: ...
 
     def apply(
         self,
         recommendations: list[PriceRecommendation],
+        provider_price_id: str,
     ) -> None: ...
 
     def checkout(
         self,
         recommendation: PriceRecommendation,
-        **kwargs: Any,
-    ) -> None: ...
+        region_code: str,
+        *,
+        add_metadata: bool,
+        options: dict[str, Any],
+    ) -> object: ...
 
 
 class StripeOptimAdapter:
@@ -81,7 +86,7 @@ class StripeOptimAdapter:
     def apply(
         self,
         recommendations: list[PriceRecommendation],
-        stripe_price_id: str,
+        provider_price_id: str,
     ) -> None:
         # Group countries by currency; resolve to one amount per currency.
         by_currency: dict[str, list[CountryAmount]] = {}
@@ -100,21 +105,21 @@ class StripeOptimAdapter:
                 'unit_amount': format_amount_for_stripe(resolved, currency),
             }
         self._stripe_client.prices.update(
-            stripe_price_id,
+            provider_price_id,
             {'currency_options': currency_options},
         )
 
     def checkout(
         self,
         recommendation: PriceRecommendation,
-        transaction_country: str,
+        region_code: str,
         *,
-        add_metadata: bool = False,
-        **kwargs: Unpack[CheckoutCreateParams],
+        add_metadata: bool,
+        options: dict[str, Any],
     ) -> stripe.checkout.Session:
         stripe_client = self._stripe_client
 
-        if not (line_items := kwargs.get('line_items')):
+        if not (line_items := options.get('line_items')):
             raise exceptions.StripeLineItemsMissingError
 
         for line_item in line_items:
@@ -130,7 +135,7 @@ class StripeOptimAdapter:
             if 'unit_amount' in price_data:
                 raise exceptions.StripeUnitAmountIncludedError
 
-        currency = country_to_currency_code(transaction_country)
+        currency = country_to_currency_code(region_code)
         unit_amount = format_amount_for_stripe(
             recommendation.price_recommendation, currency
         )
@@ -139,15 +144,15 @@ class StripeOptimAdapter:
             line_item['price_data']['unit_amount'] = unit_amount
 
         if add_metadata:
-            kwargs.setdefault('metadata', {})
-            kwargs['metadata'].update(
+            options.setdefault('metadata', {})
+            options['metadata'].update(
                 {
                     'fairx_product_id': recommendation.product_id,
-                    'fairx_transaction_country': transaction_country,
+                    'fairx_transaction_country': region_code,
                 }
             )
 
-        return stripe_client.checkout.sessions.create(kwargs)
+        return stripe_client.checkout.sessions.create(options)
 
 
 def preview_stripe_prices(
@@ -214,7 +219,7 @@ def stripe_create_checkout_session(
         recommendation,
         transaction_country,
         add_metadata=add_metadata,
-        **kwargs,
+        options=dict(kwargs),
     )
 
 
