@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Literal, NoReturn
 from warnings import warn
@@ -237,19 +238,24 @@ class Client:
         product_id: str,
         price: float,
         country_code: str,
-        start_date: str,
+        start_date: str | datetime,
         percent_assigned_variant: float,
         *,
         impression_count: int = 0,
         sales_count: int = 0,
     ) -> HistoricalPricePoint:
         path = f'/v1/optim/products/{product_id}/historical-prices'
+        start_date_value = (
+            start_date.isoformat()
+            if isinstance(start_date, datetime)
+            else start_date
+        )
         response = self.http_client.post(
             path,
             json={
                 'price': price,
                 'country_code': country_code,
-                'start_date': start_date,
+                'start_date': start_date_value,
                 'percent_assigned_variant': percent_assigned_variant,
                 'impression_count': impression_count,
                 'sales_count': sales_count,
@@ -316,7 +322,7 @@ class Client:
         country_code: str | None = None,
         impression_count: int | None = None,
         sales_count: int | None = None,
-        start_date: str | None = None,
+        start_date: str | datetime | None = None,
         percent_assigned_variant: float | None = None,
     ) -> HistoricalPricePoint:
         path = (
@@ -332,7 +338,11 @@ class Client:
         if sales_count is not None:
             body['sales_count'] = sales_count
         if start_date is not None:
-            body['start_date'] = start_date
+            body['start_date'] = (
+                start_date.isoformat()
+                if isinstance(start_date, datetime)
+                else start_date
+            )
         if percent_assigned_variant is not None:
             body['percent_assigned_variant'] = percent_assigned_variant
         response = self.http_client.put(path, json=body)
@@ -480,8 +490,8 @@ class Client:
             *,
             add_metadata: bool = False,
             **kwargs: Unpack[stripe.CheckoutCreateParams],
-        ) -> None:
-            optim.stripe_create_checkout_session(
+        ) -> stripe.checkout.Session:
+            return optim.stripe_create_checkout_session(
                 client=self,
                 product_id=product_id,
                 transaction_country=transaction_country,

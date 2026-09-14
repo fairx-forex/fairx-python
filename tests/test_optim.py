@@ -3,6 +3,7 @@ Stripe price optimization, checkout, and onboarding helpers."""
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -164,6 +165,66 @@ class TestOptimHistoricalPriceCRUD:
     ) -> None:
         hp = client.optim_update_historical_price(PRODUCT_ID, PRICE_ID, price=34.99)
         assert hp.price == 34.99
+
+    def test_create_historical_price_accepts_datetime(
+        self, client: Client, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured_json: dict[str, object] = {}
+
+        class FakeResponse:
+            @staticmethod
+            def raise_for_status() -> None:
+                return None
+
+            @staticmethod
+            def json() -> dict[str, object]:
+                return {'result': HISTORICAL_PRICE_DATA}
+
+        def fake_post(path: str, json: dict[str, object]) -> FakeResponse:
+            captured_json.update(json)
+            return FakeResponse()
+
+        monkeypatch.setattr(client.http_client, 'post', fake_post)
+
+        start_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        client.optim_create_historical_price(
+            PRODUCT_ID,
+            29.99,
+            'USA',
+            start_date,
+            100.0,
+        )
+
+        assert captured_json['start_date'] == '2024-01-01T00:00:00+00:00'
+
+    def test_update_historical_price_accepts_datetime(
+        self, client: Client, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured_json: dict[str, object] = {}
+
+        class FakeResponse:
+            @staticmethod
+            def raise_for_status() -> None:
+                return None
+
+            @staticmethod
+            def json() -> dict[str, object]:
+                return {'result': HISTORICAL_PRICE_DATA}
+
+        def fake_put(path: str, json: dict[str, object]) -> FakeResponse:
+            captured_json.update(json)
+            return FakeResponse()
+
+        monkeypatch.setattr(client.http_client, 'put', fake_put)
+
+        start_date = datetime(2024, 1, 2, tzinfo=timezone.utc)
+        client.optim_update_historical_price(
+            PRODUCT_ID,
+            PRICE_ID,
+            start_date=start_date,
+        )
+
+        assert captured_json['start_date'] == '2024-01-02T00:00:00+00:00'
 
     def test_delete_historical_price(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
@@ -467,6 +528,21 @@ class TestOptimStripeCheckout:
         metadata = capture_stripe_checkout_create_calls[0]['metadata']
         assert metadata['fairx_product_id'] == PRODUCT_ID
         assert metadata['fairx_transaction_country'] == 'DEU'
+
+    def test_returns_created_checkout_session(
+        self,
+        client: Client,
+        mock_optim_api: niquests_mock_module.MockRouter,
+        capture_stripe_checkout_create_calls: list,
+    ) -> None:
+        session = client.optim_stripe_create_checkout_session(
+            PRODUCT_ID,
+            'DEU',
+            line_items=[{'price_data': {'product': 'prod_test'}}],
+            mode='payment',
+        )
+        assert session['id'] == 'cs_test_123'
+        assert len(capture_stripe_checkout_create_calls) == 1
 
 
 # ---------------------------------------------------------------------------
