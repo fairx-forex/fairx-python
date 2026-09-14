@@ -4,7 +4,7 @@ Stripe price optimization, checkout, and onboarding helpers."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterator
 from unittest.mock import MagicMock
 
 import niquests_mock as niquests_mock_module
@@ -701,10 +701,10 @@ class TestOptimOnboarding:
                 return product
 
         class FakeStripePricesListResult:
-            def __init__(self, prices: list) -> None:
+            def __init__(self, prices: list[object]) -> None:
                 self._prices = prices
 
-            def auto_paging_iter(self):
+            def auto_paging_iter(self) -> Iterator[object]:
                 return iter(self._prices)
 
         class FakeStripePricesService:
