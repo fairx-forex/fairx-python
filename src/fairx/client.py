@@ -149,9 +149,9 @@ class Client:
         if status == HTTP_STATUS_TOO_MANY_REQUESTS:
             raise exceptions.RateLimitExceededError from e
         if status == HTTP_STATUS_NOT_FOUND:
-            if '/historical-prices' in path:
+            if '/historical-prices/' in path:
                 raise exceptions.OptimHistoricalPriceNotFoundError from e
-            if '/recommendations' in path:
+            if '/recommendations/' in path:
                 raise exceptions.OptimRecommendationNotFoundError from e
             raise exceptions.OptimProductNotFoundError from e
         raise e

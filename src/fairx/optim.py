@@ -15,7 +15,6 @@ from fairx.models import (
     StripePricePreview,
 )
 from fairx.stripe import (
-    CheckoutCreateParams,
     country_to_currency_code,
     format_amount_for_stripe,
     get_stripe_client,
@@ -31,6 +30,7 @@ if TYPE_CHECKING:
     import stripe
 
     from fairx.client import Client
+    from fairx.stripe import CheckoutCreateParams
 
     if sys.version_info >= (3, 11):
         from typing import Unpack

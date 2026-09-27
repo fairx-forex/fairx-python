@@ -466,6 +466,15 @@ class TestOptimErrorMapping:
         with pytest.raises(exceptions.OptimHistoricalPriceNotFoundError):
             self.client.optim_get_historical_price(PRODUCT_ID, 'x')
 
+    def test_404_on_historical_price_collection_raises_product_not_found(
+        self, niquests_mock: niquests_mock_module.MockRouter
+    ) -> None:
+        niquests_mock.get(
+            f'{BASE}/v1/optim/products/x/historical-prices?page=1&per_page=20'
+        ).respond(json={}, status_code=404)
+        with pytest.raises(exceptions.OptimProductNotFoundError):
+            self.client.optim_list_historical_prices('x')
+
     def test_404_on_recommendation_raises_recommendation_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
@@ -474,6 +483,15 @@ class TestOptimErrorMapping:
         ).respond(json={}, status_code=404)
         with pytest.raises(exceptions.OptimRecommendationNotFoundError):
             self.client.optim_get_recommendation(PRODUCT_ID, 'ZZZ')
+
+    def test_404_on_recommendation_collection_raises_product_not_found(
+        self, niquests_mock: niquests_mock_module.MockRouter
+    ) -> None:
+        niquests_mock.get(
+            f'{BASE}/v1/optim/products/x/recommendations?page=1&per_page=20'
+        ).respond(json={}, status_code=404)
+        with pytest.raises(exceptions.OptimProductNotFoundError):
+            self.client.optim_get_recommendations('x')
 
 
 # ---------------------------------------------------------------------------
