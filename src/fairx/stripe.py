@@ -58,7 +58,7 @@ CURRENCY_EXPONENTS: dict[str, int] = {
 }
 
 
-def _get_stripe_client(api_key: str | None) -> stripe.StripeClient:
+def get_stripe_client(api_key: str | None) -> stripe.StripeClient:
     """Get a Stripe client instance with the given API key"""
     if not api_key:
         raise exceptions.StripeMissingApiKeyError
@@ -144,7 +144,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
     the Stripe price with currency-specific pricing options. All amounts are
     automatically converted to Stripe's smallest currency units (cents).
     """
-    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = get_stripe_client(client.settings.stripe_api_key)
 
     source_currency = country_to_currency_code(source_country)
 
@@ -225,7 +225,7 @@ def create_checkout_session(
     creates a Stripe checkout session with the converted amount. The amount is
     automatically converted to Stripe's smallest currency unit (cents).
     """
-    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = get_stripe_client(client.settings.stripe_api_key)
 
     if not (line_items := kwargs.get('line_items')):
         raise exceptions.StripeLineItemsMissingError

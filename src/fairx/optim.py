@@ -16,9 +16,9 @@ from fairx.models import (
 )
 from fairx.stripe import (
     CheckoutCreateParams,
-    _get_stripe_client,
     country_to_currency_code,
     format_amount_for_stripe,
+    get_stripe_client,
     parse_amount_from_stripe,
     resolve_amounts,
 )
@@ -70,7 +70,7 @@ class StripeOptimAdapter:
 
     def __init__(self, api_key: str | None) -> None:
         """Create an adapter backed by the configured Stripe client."""
-        self._stripe_client = _get_stripe_client(api_key)
+        self._stripe_client = get_stripe_client(api_key)
 
     def preview(
         self, recommendations: list[PriceRecommendation]
@@ -244,7 +244,7 @@ def create_product_from_stripe(
     product_name: str | None = None,
 ) -> OptimProduct:
     """Register a Stripe product in FairX Optim."""
-    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = get_stripe_client(client.settings.stripe_api_key)
     stripe_product = stripe_client.products.retrieve(stripe_product_id)
     name = product_name if product_name is not None else stripe_product.name
     return client.optim_create_product(name, product_category)
@@ -260,7 +260,7 @@ def sync_stripe_prices(  # noqa: PLR0913
     percent_assigned_variant: float = 100.0,
 ) -> list[HistoricalPricePoint]:
     """Import fixed Stripe prices as FairX historical price points."""
-    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = get_stripe_client(client.settings.stripe_api_key)
 
     list_params: dict[str, Any] = {
         'product': stripe_product_id,
