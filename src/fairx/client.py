@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from importlib.util import find_spec
+from math import isfinite
 from typing import TYPE_CHECKING, Literal, NoReturn
 from warnings import warn
 
@@ -178,7 +179,7 @@ class Client:
             | exceptions.OptimInvalidCountError
         ],
     ) -> None:
-        if value < 0:
+        if not isfinite(value) or value < 0:
             msg = (
                 f'{field_name} must be greater than or equal to 0; got {value}'
             )
@@ -187,7 +188,8 @@ class Client:
     @staticmethod
     def _validate_optim_percent_assigned_variant(value: float) -> None:
         if (
-            value < OPTIM_MIN_PERCENT_ASSIGNED_VARIANT
+            not isfinite(value)
+            or value < OPTIM_MIN_PERCENT_ASSIGNED_VARIANT
             or value > OPTIM_MAX_PERCENT_ASSIGNED_VARIANT
         ):
             msg = (

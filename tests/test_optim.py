@@ -321,6 +321,31 @@ class TestOptimValidation:
             'impression_count must be greater than or equal to 0; got -1'
         )
 
+    def test_create_historical_price_rejects_nan_price(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidPriceError):
+            client.optim_create_historical_price(
+                PRODUCT_ID,
+                float('nan'),
+                'USA',
+                '2024-01-01T00:00:00+00:00',
+                100.0,
+            )
+
+    def test_create_historical_price_rejects_nan_count(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidCountError):
+            client.optim_create_historical_price(
+                PRODUCT_ID,
+                29.99,
+                'USA',
+                '2024-01-01T00:00:00+00:00',
+                100.0,
+                impression_count=float('nan'),
+            )
+
     def test_create_historical_price_rejects_percent_out_of_bounds(
         self, client: Client
     ) -> None:
@@ -337,6 +362,18 @@ class TestOptimValidation:
         assert str(exc_info.value) == (
             'percent_assigned_variant must be between 0 and 100; got 101.0'
         )
+
+    def test_create_historical_price_rejects_nan_percent(
+        self, client: Client
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidPercentAssignedVariantError):
+            client.optim_create_historical_price(
+                PRODUCT_ID,
+                29.99,
+                'USA',
+                '2024-01-01T00:00:00+00:00',
+                float('nan'),
+            )
 
     def test_create_historical_price_accepts_percent_bounds(
         self, client: Client, monkeypatch: pytest.MonkeyPatch
