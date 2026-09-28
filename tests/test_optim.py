@@ -536,13 +536,13 @@ class TestOptimErrorMapping:
 # ---------------------------------------------------------------------------
 
 
-class TestOptimPreviewStripePrices:
+class TestFairxOptimPriceRecoForStripePreview:
     def test_preview_returns_stripe_price_previews(
         self,
         client: Client,
         mock_optim_api: niquests_mock_module.MockRouter,
     ) -> None:
-        previews = client.optim_preview_stripe_prices(PRODUCT_ID)
+        previews = client.optim_preview_fairx_price_reco_for_stripe(PRODUCT_ID)
         assert len(previews) == 2
         assert all(isinstance(p, StripePricePreview) for p in previews)
 
@@ -551,7 +551,7 @@ class TestOptimPreviewStripePrices:
         client: Client,
         mock_optim_api: niquests_mock_module.MockRouter,
     ) -> None:
-        previews = client.optim_preview_stripe_prices(PRODUCT_ID)
+        previews = client.optim_preview_fairx_price_reco_for_stripe(PRODUCT_ID)
         by_country = {p.country_code: p for p in previews}
         assert by_country['DEU'].currency == 'eur'
         assert by_country['USA'].currency == 'usd'
@@ -561,7 +561,7 @@ class TestOptimPreviewStripePrices:
         client: Client,
         mock_optim_api: niquests_mock_module.MockRouter,
     ) -> None:
-        previews = client.optim_preview_stripe_prices(PRODUCT_ID)
+        previews = client.optim_preview_fairx_price_reco_for_stripe(PRODUCT_ID)
         by_country = {p.country_code: p for p in previews}
         assert by_country['DEU'].stripe_unit_amount == 2500  # €25.00 → 2500
         assert by_country['USA'].stripe_unit_amount == 2999  # $29.99 → 2999
@@ -572,8 +572,21 @@ class TestOptimPreviewStripePrices:
         mock_optim_api: niquests_mock_module.MockRouter,
         capture_stripe_modify_calls: list,
     ) -> None:
-        client.optim_preview_stripe_prices(PRODUCT_ID)
+        client.optim_preview_fairx_price_reco_for_stripe(PRODUCT_ID)
         assert len(capture_stripe_modify_calls) == 0
+
+    def test_preview_does_not_require_stripe_api_key(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        mock_optim_api: niquests_mock_module.MockRouter,
+    ) -> None:
+        monkeypatch.delenv('STRIPE_API_KEY', raising=False)
+
+        previews = Client(
+            api_key='test_key'
+        ).optim_preview_fairx_price_reco_for_stripe(PRODUCT_ID)
+
+        assert len(previews) == 2
 
 
 # ---------------------------------------------------------------------------

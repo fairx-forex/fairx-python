@@ -76,20 +76,7 @@ class StripeOptimAdapter:
         self, recommendations: list[PriceRecommendation]
     ) -> list[StripePricePreview]:
         """Convert FairX recommendations to Stripe currency amounts."""
-        result = []
-        for rec in recommendations:
-            currency = country_to_currency_code(rec.country_code)
-            result.append(
-                StripePricePreview(
-                    country_code=rec.country_code,
-                    currency=currency,
-                    recommended_price=rec.price_recommendation,
-                    stripe_unit_amount=format_amount_for_stripe(
-                        rec.price_recommendation, currency
-                    ),
-                )
-            )
-        return result
+        return _format_fairx_optim_recommendations_for_stripe(recommendations)
 
     def apply(
         self,
@@ -165,7 +152,27 @@ class StripeOptimAdapter:
         return stripe_client.checkout.sessions.create(options)
 
 
-def preview_stripe_prices(
+def _format_fairx_optim_recommendations_for_stripe(
+    recommendations: list[PriceRecommendation],
+) -> list[StripePricePreview]:
+    """Format FairX Optim recommendations as Stripe-ready price previews."""
+    result = []
+    for rec in recommendations:
+        currency = country_to_currency_code(rec.country_code)
+        result.append(
+            StripePricePreview(
+                country_code=rec.country_code,
+                currency=currency,
+                recommended_price=rec.price_recommendation,
+                stripe_unit_amount=format_amount_for_stripe(
+                    rec.price_recommendation, currency
+                ),
+            )
+        )
+    return result
+
+
+def preview_fairx_price_reco_for_stripe(
     client: Client,
     product_id: str,
     *,
@@ -173,13 +180,11 @@ def preview_stripe_prices(
     per_page: int = 20,
     country_code: str | None = None,
 ) -> list[StripePricePreview]:
-    """Return Stripe-ready previews for a product's recommendations."""
+    """Format FairX Optim recommendations for Stripe without calling Stripe."""
     recommendations = client.optim_get_recommendations(
         product_id, page=page, per_page=per_page, country_code=country_code
     )
-    return StripeOptimAdapter(client.settings.stripe_api_key).preview(
-        recommendations
-    )
+    return _format_fairx_optim_recommendations_for_stripe(recommendations)
 
 
 def apply_stripe_prices(  # noqa: PLR0913

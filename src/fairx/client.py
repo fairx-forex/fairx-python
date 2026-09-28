@@ -573,7 +573,7 @@ class Client:
                 same_currency_policy=same_currency_policy,
             )
 
-        def optim_preview_stripe_prices(
+        def optim_preview_fairx_price_reco_for_stripe(
             self,
             product_id: str,
             *,
@@ -581,8 +581,8 @@ class Client:
             per_page: int = 20,
             country_code: str | None = None,
         ) -> list[StripePricePreview]:
-            """Preview FairX recommendations as Stripe currency amounts."""
-            return optim.preview_stripe_prices(
+            """Format FairX Optim recommendations for Stripe locally."""
+            return optim.preview_fairx_price_reco_for_stripe(
                 client=self,
                 product_id=product_id,
                 page=page,
