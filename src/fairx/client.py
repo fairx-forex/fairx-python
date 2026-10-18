@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from importlib.util import find_spec
 from math import isfinite
 from typing import TYPE_CHECKING, Literal, NoReturn
@@ -226,7 +226,7 @@ class Client:
             )
             raise exceptions.OptimInvalidTimestampError(msg)
 
-        return parsed.isoformat()
+        return parsed.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
     def optim_create_product(
         self,

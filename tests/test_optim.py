@@ -204,7 +204,37 @@ class TestOptimHistoricalPriceCRUD:
             100.0,
         )
 
-        assert captured_json['start_date'] == '2024-01-01T00:00:00+00:00'
+        assert captured_json['start_date'] == '2024-01-01T00:00:00Z'
+
+    def test_create_historical_price_normalizes_offset_timestamp(
+        self, client: Client, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured_json: dict[str, object] = {}
+
+        class FakeResponse:
+            @staticmethod
+            def raise_for_status() -> None:
+                return None
+
+            @staticmethod
+            def json() -> dict[str, object]:
+                return {'result': HISTORICAL_PRICE_DATA}
+
+        def fake_post(path: str, json: dict[str, object]) -> FakeResponse:
+            captured_json.update(json)
+            return FakeResponse()
+
+        monkeypatch.setattr(client.http_client, 'post', fake_post)
+
+        client.optim_create_historical_price(
+            PRODUCT_ID,
+            29.99,
+            'USA',
+            '2024-01-01T02:00:00+02:00',
+            100.0,
+        )
+
+        assert captured_json['start_date'] == '2024-01-01T00:00:00Z'
 
     def test_update_historical_price_accepts_datetime(
         self, client: Client, monkeypatch: pytest.MonkeyPatch
@@ -233,7 +263,7 @@ class TestOptimHistoricalPriceCRUD:
             start_date=start_date,
         )
 
-        assert captured_json['start_date'] == '2024-01-02T00:00:00+00:00'
+        assert captured_json['start_date'] == '2024-01-02T00:00:00Z'
 
     def test_delete_historical_price(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
