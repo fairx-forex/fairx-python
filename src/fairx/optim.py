@@ -277,6 +277,7 @@ def sync_stripe_prices(  # noqa: PLR0913
     list_params: dict[str, Any] = {
         'product': stripe_product_id,
         'limit': 100,
+        'expand': ['data.currency_options'],
     }
     if not include_inactive:
         list_params['active'] = True
@@ -298,8 +299,9 @@ def sync_stripe_prices(  # noqa: PLR0913
 
         # base currency + any currency_options already set on this price
         currencies: dict[str, int] = {price.currency: price.unit_amount}
-        if price.currency_options:
-            for cur, opts in price.currency_options.items():
+        currency_options = getattr(price, 'currency_options', None)
+        if currency_options:
+            for cur, opts in currency_options.items():
                 unit = getattr(opts, 'unit_amount', None)
                 if unit is not None:
                     currencies[cur] = unit
