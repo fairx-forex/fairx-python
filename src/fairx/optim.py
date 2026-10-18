@@ -136,20 +136,27 @@ class StripeOptimAdapter:
         unit_amount = format_amount_for_stripe(
             recommendation.price_recommendation, currency
         )
-        for line_item in line_items:
-            line_item['price_data']['currency'] = currency
-            line_item['price_data']['unit_amount'] = unit_amount
+        checkout_options = dict(options)
+        checkout_options['line_items'] = [
+            {
+                **line_item,
+                'price_data': {
+                    **line_item['price_data'],
+                    'currency': currency,
+                    'unit_amount': unit_amount,
+                },
+            }
+            for line_item in line_items
+        ]
 
         if add_metadata:
-            options.setdefault('metadata', {})
-            options['metadata'].update(
-                {
-                    'fairx_product_id': recommendation.product_id,
-                    'fairx_transaction_country': region_code,
-                }
-            )
+            checkout_options['metadata'] = {
+                **options.get('metadata', {}),
+                'fairx_product_id': recommendation.product_id,
+                'fairx_transaction_country': region_code,
+            }
 
-        return stripe_client.checkout.sessions.create(options)
+        return stripe_client.checkout.sessions.create(checkout_options)
 
 
 def _format_fairx_optim_recommendations_for_stripe(

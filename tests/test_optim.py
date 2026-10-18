@@ -12,7 +12,7 @@ import niquests_mock as niquests_mock_module
 import pytest
 import stripe
 
-from fairx import Client, exceptions
+from fairx import Client, exceptions, optim
 from fairx.country_data import countries_for_currency
 from fairx.models import (
     HistoricalPricePoint,
@@ -757,6 +757,72 @@ class TestOptimStripeCheckout:
         assert line_item['price_data']['currency'] == 'eur'
         # DEU recommendation is €25.00 → 2500 cents
         assert line_item['price_data']['unit_amount'] == 2500
+
+    def test_checkout_does_not_mutate_input_options(
+        self,
+        client: Client,
+        mock_optim_api: niquests_mock_module.MockRouter,
+        capture_stripe_checkout_create_calls: list,
+    ) -> None:
+        line_items = [{'price_data': {'product': 'prod_test'}}]
+        metadata = {'order_id': 'order_test'}
+
+        client.optim_stripe_create_checkout_session(
+            PRODUCT_ID,
+            'DEU',
+            line_items=line_items,
+            metadata=metadata,
+            mode='payment',
+            add_metadata=True,
+        )
+
+        assert line_items == [{'price_data': {'product': 'prod_test'}}]
+        assert metadata == {'order_id': 'order_test'}
+
+    def test_checkout_options_can_be_reused_after_stripe_failure(
+        self,
+        client: Client,
+        mock_optim_api: niquests_mock_module.MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
+        capture_stripe_checkout_create_calls: list,
+    ) -> None:
+        line_items = [{'price_data': {'product': 'prod_test'}}]
+
+        def raise_stripe_error(_: dict[str, object]) -> None:
+            msg = 'Stripe request failed'
+            raise RuntimeError(msg)
+
+        adapter = optim.StripeOptimAdapter(client.settings.stripe_api_key)
+        original_create = adapter._stripe_client.checkout.sessions.create
+        monkeypatch.setattr(
+            adapter._stripe_client.checkout.sessions,
+            'create',
+            raise_stripe_error,
+        )
+        monkeypatch.setattr(optim, 'StripeOptimAdapter', lambda _: adapter)
+
+        with pytest.raises(RuntimeError, match='Stripe request failed'):
+            client.optim_stripe_create_checkout_session(
+                PRODUCT_ID,
+                'DEU',
+                line_items=line_items,
+                mode='payment',
+            )
+
+        assert line_items == [{'price_data': {'product': 'prod_test'}}]
+        monkeypatch.setattr(
+            adapter._stripe_client.checkout.sessions,
+            'create',
+            original_create,
+        )
+
+        client.optim_stripe_create_checkout_session(
+            PRODUCT_ID,
+            'DEU',
+            line_items=line_items,
+            mode='payment',
+        )
+        assert len(capture_stripe_checkout_create_calls) == 1
 
     def test_add_metadata_includes_fairx_fields(
         self,
