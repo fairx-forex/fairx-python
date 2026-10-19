@@ -6,10 +6,8 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fairx import exceptions
-from fairx.country_data import countries_for_currency
 from fairx.models import (
     CountryAmount,
-    HistoricalPricePoint,
     OptimProduct,
     PriceRecommendation,
     StripePricePreview,
@@ -202,14 +200,26 @@ def apply_stripe_prices(  # noqa: PLR0913
     page: int = 1,
     per_page: int = 20,
     country_code: str | None = None,
+    record_price_update_in_fairx_optim: bool = False,
+    percent_assigned_variant: float = 100.0,
 ) -> None:
-    """Apply a product's recommendations to a Stripe catalog price."""
+    """Apply recommendations and optionally record published price variants."""
     recommendations = client.optim_get_recommendations(
         product_id, page=page, per_page=per_page, country_code=country_code
     )
     StripeOptimAdapter(client.settings.stripe_api_key).apply(
         recommendations, stripe_price_id
     )
+    if record_price_update_in_fairx_optim:
+        start_date = datetime.now(timezone.utc)
+        for recommendation in recommendations:
+            client.optim_create_historical_price(
+                product_id,
+                recommendation.price_recommendation,
+                recommendation.country_code,
+                start_date,
+                percent_assigned_variant,
+            )
 
 
 def stripe_create_checkout_session(
@@ -262,71 +272,3 @@ def create_product_from_stripe(
     return client.optim_create_product(name, product_category)
 
 
-def sync_stripe_prices(  # noqa: PLR0913
-    client: Client,
-    product_id: str,
-    stripe_product_id: str,
-    *,
-    target_countries: list[str] | None = None,
-    include_inactive: bool = True,
-    percent_assigned_variant: float = 100.0,
-) -> list[HistoricalPricePoint]:
-    """Import fixed Stripe prices as FairX historical price points."""
-    stripe_client = get_stripe_client(client.settings.stripe_api_key)
-
-    list_params: dict[str, Any] = {
-        'product': stripe_product_id,
-        'limit': 100,
-        'expand': ['data.currency_options'],
-    }
-    if not include_inactive:
-        list_params['active'] = True
-
-    target_set = (
-        {c.upper() for c in target_countries}
-        if target_countries is not None
-        else None
-    )
-    created: list[HistoricalPricePoint] = []
-
-    for price in stripe_client.prices.list(list_params).auto_paging_iter():
-        base_unit_amount = price.unit_amount
-        if base_unit_amount is None:
-            base_unit_amount = getattr(price, 'unit_amount_decimal', None)
-        if base_unit_amount is None:
-            continue  # skip metered/tiered prices with no fixed unit amount
-
-        start_date = datetime.fromtimestamp(
-            price.created, tz=timezone.utc
-        ).isoformat()
-
-        # base currency + any currency_options already set on this price
-        currencies: dict[str, int | str] = {
-            price.currency: base_unit_amount,
-        }
-        currency_options = getattr(price, 'currency_options', None)
-        if currency_options:
-            for cur, opts in currency_options.items():
-                unit = getattr(opts, 'unit_amount', None)
-                if unit is None:
-                    unit = getattr(opts, 'unit_amount_decimal', None)
-                if unit is not None:
-                    currencies[cur] = unit
-
-        for currency, unit_amount in currencies.items():
-            country_list = countries_for_currency(currency)
-            if target_set is not None:
-                country_list = [c for c in country_list if c in target_set]
-
-            amount = parse_amount_from_stripe(unit_amount, currency)
-            for country_code in country_list:
-                hp = client.optim_create_historical_price(
-                    product_id,
-                    amount,
-                    country_code,
-                    start_date,
-                    percent_assigned_variant,
-                )
-                created.append(hp)
-
-    return created

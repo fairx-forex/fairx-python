@@ -3,7 +3,6 @@ Stripe price optimization, checkout, and onboarding helpers."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
@@ -651,6 +650,51 @@ class TestOptimApplyStripePrices:
         # USA recommendation is $29.99 → 2999 cents
         assert currency_options['usd']['unit_amount'] == 2999
 
+    def test_apply_does_not_record_historical_prices_by_default(
+        self,
+        client: Client,
+        mock_optim_api: niquests_mock_module.MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
+        capture_stripe_modify_calls: list,
+    ) -> None:
+        calls: list[tuple[object, ...]] = []
+
+        def capture(*args: object, **kwargs: object) -> HistoricalPricePoint:
+            calls.append(args)
+            return HistoricalPricePoint.model_validate(HISTORICAL_PRICE_DATA)
+
+        monkeypatch.setattr(client, 'optim_create_historical_price', capture)
+
+        client.optim_apply_stripe_prices(PRODUCT_ID, 'price_test_123')
+
+        assert calls == []
+
+    def test_apply_can_record_published_historical_prices(
+        self,
+        client: Client,
+        mock_optim_api: niquests_mock_module.MockRouter,
+        monkeypatch: pytest.MonkeyPatch,
+        capture_stripe_modify_calls: list,
+    ) -> None:
+        calls: list[tuple[object, ...]] = []
+
+        def capture(*args: object, **kwargs: object) -> HistoricalPricePoint:
+            calls.append(args)
+            return HistoricalPricePoint.model_validate(HISTORICAL_PRICE_DATA)
+
+        monkeypatch.setattr(client, 'optim_create_historical_price', capture)
+
+        client.optim_apply_stripe_prices(
+            PRODUCT_ID,
+            'price_test_123',
+            record_price_update_in_fairx_optim=True,
+        )
+
+        assert {(call[1], call[2]) for call in calls} == {
+            (25.0, 'DEU'),
+            (29.99, 'USA'),
+        }
+
 
 # ---------------------------------------------------------------------------
 # Stripe: checkout session
@@ -858,30 +902,14 @@ class TestOptimStripeCheckout:
 
 
 # ---------------------------------------------------------------------------
-# Stripe: onboarding helpers
+# Stripe: product registration
 # ---------------------------------------------------------------------------
-
-
-def _make_fake_stripe_price(
-    unit_amount: int | None,
-    currency: str,
-    created: int = 1704067200,
-    currency_options: dict | None = None,
-) -> MagicMock:
-    price = MagicMock()
-    price.unit_amount = unit_amount
-    price.unit_amount_decimal = None
-    price.currency = currency
-    price.created = created
-    if currency_options is not None:
-        price.currency_options = currency_options
-    return price
 
 
 class TestOptimOnboarding:
     @pytest.fixture(autouse=True)
     def extend_stripe_mock(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Extend FakeStripeClient with products.retrieve and prices.list."""
+        """Extend FakeStripeClient with products.retrieve."""
 
         class FakeStripeProductsService:
             @staticmethod
@@ -890,55 +918,9 @@ class TestOptimOnboarding:
                 product.name = 'Stripe Product Name'
                 return product
 
-        class FakeStripePricesListResult:
-            def __init__(self, prices: list[object]) -> None:
-                self._prices = prices
-
-            def auto_paging_iter(self) -> Iterator[object]:
-                return iter(self._prices)
-
-        class FakeStripePricesService:
-            def __init__(self, prices: list) -> None:
-                self._prices = prices
-                self.list_params: dict[str, Any] | None = None
-
-            def list(self, params: dict) -> FakeStripePricesListResult:
-                self.list_params = params
-                active_filter = params.get('active')
-                if active_filter is True:
-                    return FakeStripePricesListResult(
-                        [p for p in self._prices if p.active]
-                    )
-                return FakeStripePricesListResult(self._prices)
-
-            @staticmethod
-            def update(price_id: str, params: dict) -> object:
-                import stripe as _stripe
-
-                return _stripe.Price.modify(price_id, **params)
-
-        class FakeStripeCheckoutSessionsService:
-            @staticmethod
-            def create(params: dict) -> object:
-                import stripe as _stripe
-
-                return _stripe.checkout.Session.create(**params)
-
-        usd_price = _make_fake_stripe_price(2999, 'usd')
-        usd_price.active = True
-        inactive_price = _make_fake_stripe_price(1999, 'usd')
-        inactive_price.active = False
-
         class FakeStripeClient:
             def __init__(self, *_: object, **__: object) -> None:
                 self.products = FakeStripeProductsService()
-                self._all_prices = [usd_price, inactive_price]
-                self.prices = FakeStripePricesService(self._all_prices)
-                self.checkout = type(
-                    'FakeCheckout',
-                    (),
-                    {'sessions': FakeStripeCheckoutSessionsService()},
-                )()
 
         stripe_client = FakeStripeClient()
         monkeypatch.setattr(
@@ -946,9 +928,6 @@ class TestOptimOnboarding:
             'StripeClient',
             lambda *_, **__: stripe_client,
         )
-        self._usd_price = usd_price
-        self._inactive_price = inactive_price
-        self._stripe_client = stripe_client
 
     def test_create_product_from_stripe_uses_stripe_name(
         self,
@@ -992,281 +971,3 @@ class TestOptimOnboarding:
         )
         assert created_args[0][0][0] == 'My Override'
 
-    def test_sync_stripe_prices_no_target_creates_all_usd_countries(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[str] = []
-
-        def fake_create_hp(
-            product_id: str,
-            price: float,
-            country_code: str,
-            start_date: str,
-            pct: float,
-            **kwargs: Any,
-        ) -> HistoricalPricePoint:
-            calls.append(country_code)
-            return HistoricalPricePoint.model_validate(
-                {**HISTORICAL_PRICE_DATA, 'country_code': country_code}
-            )
-
-        monkeypatch.setattr(
-            client, 'optim_create_historical_price', fake_create_hp
-        )
-        # only include the active USD price for this test
-        self._inactive_price.unit_amount = (
-            None  # disable inactive price effect
-        )
-
-        result = client.optim_sync_stripe_prices(
-            PRODUCT_ID, 'prod_test', include_inactive=False
-        )
-        usd_countries = countries_for_currency('USD')
-        assert set(calls) == set(usd_countries)
-        assert len(result) == len(usd_countries)
-
-    def test_sync_stripe_prices_expands_currency_options(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr(
-            client,
-            'optim_create_historical_price',
-            lambda *args, **kwargs: HistoricalPricePoint.model_validate(
-                HISTORICAL_PRICE_DATA
-            ),
-        )
-        self._inactive_price.unit_amount = None
-
-        client.optim_sync_stripe_prices(PRODUCT_ID, 'prod_test')
-
-        assert self._stripe_client.prices.list_params['expand'] == [
-            'data.currency_options'
-        ]
-
-    def test_sync_stripe_prices_handles_unexpanded_price(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        from stripe._price import Price
-
-        calls: list[str] = []
-        unexpanded_price = Price.construct_from(
-            {
-                'id': 'price_test',
-                'object': 'price',
-                'currency': 'usd',
-                'unit_amount': 2999,
-                'created': 1704067200,
-            },
-            stripe.api_key,
-        )
-
-        class PriceListResult:
-            @staticmethod
-            def auto_paging_iter() -> Iterator[Price]:
-                return iter([unexpanded_price])
-
-        class PricesService:
-            @staticmethod
-            def list(_: dict[str, Any]) -> PriceListResult:
-                return PriceListResult()
-
-        class StripeClient:
-            def __init__(self, *_: object, **__: object) -> None:
-                self.prices = PricesService()
-
-        def fake_create_hp(*args: object, **kwargs: object) -> HistoricalPricePoint:
-            calls.append(args[2])
-            return HistoricalPricePoint.model_validate(HISTORICAL_PRICE_DATA)
-
-        monkeypatch.setattr(stripe, 'StripeClient', StripeClient)
-        monkeypatch.setattr(client, 'optim_create_historical_price', fake_create_hp)
-
-        client.optim_sync_stripe_prices(PRODUCT_ID, 'prod_test')
-
-        assert set(calls) == set(countries_for_currency('usd'))
-
-    def test_sync_stripe_prices_with_target_countries_filters_correctly(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[str] = []
-
-        def fake_create_hp(
-            product_id: str,
-            price: float,
-            country_code: str,
-            start_date: str,
-            pct: float,
-            **kwargs: Any,
-        ) -> HistoricalPricePoint:
-            calls.append(country_code)
-            return HistoricalPricePoint.model_validate(
-                {**HISTORICAL_PRICE_DATA, 'country_code': country_code}
-            )
-
-        monkeypatch.setattr(
-            client, 'optim_create_historical_price', fake_create_hp
-        )
-        self._inactive_price.unit_amount = None
-
-        # GBR uses GBP not USD, so only USA should match
-        client.optim_sync_stripe_prices(
-            PRODUCT_ID,
-            'prod_test',
-            target_countries=['USA', 'GBR'],
-            include_inactive=False,
-        )
-        assert calls == ['USA']
-
-    def test_sync_stripe_prices_reads_currency_options(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[str] = []
-
-        def fake_create_hp(
-            product_id: str,
-            price: float,
-            country_code: str,
-            start_date: str,
-            pct: float,
-            **kwargs: Any,
-        ) -> HistoricalPricePoint:
-            calls.append(country_code)
-            return HistoricalPricePoint.model_validate(
-                {**HISTORICAL_PRICE_DATA, 'country_code': country_code}
-            )
-
-        monkeypatch.setattr(
-            client, 'optim_create_historical_price', fake_create_hp
-        )
-
-        # patch the price to also have EUR in currency_options
-        eur_opts = MagicMock()
-        eur_opts.unit_amount = 2300
-        self._usd_price.currency_options = {'eur': eur_opts}
-        self._inactive_price.unit_amount = None
-
-        client.optim_sync_stripe_prices(
-            PRODUCT_ID,
-            'prod_test',
-            target_countries=['USA', 'DEU'],
-            include_inactive=False,
-        )
-        assert 'USA' in calls
-        assert 'DEU' in calls
-
-    def test_sync_stripe_prices_reads_base_decimal_amount(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[float] = []
-        self._usd_price.unit_amount = None
-        self._usd_price.unit_amount_decimal = '2999.5'
-        self._inactive_price.unit_amount = None
-
-        def fake_create_hp(
-            product_id: str,
-            price: float,
-            country_code: str,
-            start_date: str,
-            pct: float,
-            **kwargs: Any,
-        ) -> HistoricalPricePoint:
-            calls.append(price)
-            return HistoricalPricePoint.model_validate(HISTORICAL_PRICE_DATA)
-
-        monkeypatch.setattr(
-            client, 'optim_create_historical_price', fake_create_hp
-        )
-
-        client.optim_sync_stripe_prices(
-            PRODUCT_ID,
-            'prod_test',
-            target_countries=['USA'],
-            include_inactive=False,
-        )
-
-        assert calls == [29.995]
-
-    def test_sync_stripe_prices_reads_decimal_currency_option(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[tuple[str, float]] = []
-        eur_opts = MagicMock()
-        eur_opts.unit_amount = None
-        eur_opts.unit_amount_decimal = '2300.5'
-        self._usd_price.currency_options = {'eur': eur_opts}
-        self._inactive_price.unit_amount = None
-
-        def fake_create_hp(
-            product_id: str,
-            price: float,
-            country_code: str,
-            start_date: str,
-            pct: float,
-            **kwargs: Any,
-        ) -> HistoricalPricePoint:
-            calls.append((country_code, price))
-            return HistoricalPricePoint.model_validate(HISTORICAL_PRICE_DATA)
-
-        monkeypatch.setattr(
-            client, 'optim_create_historical_price', fake_create_hp
-        )
-
-        client.optim_sync_stripe_prices(
-            PRODUCT_ID,
-            'prod_test',
-            target_countries=['DEU'],
-            include_inactive=False,
-        )
-
-        assert calls == [('DEU', 23.005)]
-
-    def test_sync_stripe_prices_include_inactive_false_skips_inactive(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[tuple[str, float]] = []
-
-        def fake_create_hp(
-            product_id: str,
-            price: float,
-            country_code: str,
-            start_date: str,
-            pct: float,
-            **kwargs: Any,
-        ) -> HistoricalPricePoint:
-            calls.append((country_code, price))
-            return HistoricalPricePoint.model_validate(
-                {**HISTORICAL_PRICE_DATA, 'country_code': country_code}
-            )
-
-        monkeypatch.setattr(
-            client, 'optim_create_historical_price', fake_create_hp
-        )
-        self._usd_price.currency_options = {}
-        self._inactive_price.currency_options = {}
-
-        client.optim_sync_stripe_prices(
-            PRODUCT_ID,
-            'prod_test',
-            target_countries=['USA'],
-            include_inactive=False,
-        )
-        # only the active price ($29.99) should produce a record, not the inactive ($19.99)
-        prices_created = [price for _, price in calls]
-        assert all(p == 29.99 for p in prices_created)
-        assert 19.99 not in prices_created

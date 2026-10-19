@@ -598,8 +598,10 @@ class Client:
             page: int = 1,
             per_page: int = 20,
             country_code: str | None = None,
+            record_price_update_in_fairx_optim: bool = False,
+            percent_assigned_variant: float = 100.0,
         ) -> None:
-            """Apply FairX recommendations to a Stripe catalog price."""
+            """Apply recommendations and optionally record published prices."""
             optim.apply_stripe_prices(
                 client=self,
                 product_id=product_id,
@@ -607,6 +609,10 @@ class Client:
                 page=page,
                 per_page=per_page,
                 country_code=country_code,
+                record_price_update_in_fairx_optim=(
+                    record_price_update_in_fairx_optim
+                ),
+                percent_assigned_variant=percent_assigned_variant,
             )
 
         def optim_stripe_create_checkout_session(
@@ -641,21 +647,3 @@ class Client:
                 product_name=product_name,
             )
 
-        def optim_sync_stripe_prices(
-            self,
-            product_id: str,
-            stripe_product_id: str,
-            *,
-            target_countries: list[str] | None = None,
-            include_inactive: bool = True,
-            percent_assigned_variant: float = 100.0,
-        ) -> list[HistoricalPricePoint]:
-            """Import Stripe price history into FairX Optim."""
-            return optim.sync_stripe_prices(
-                client=self,
-                product_id=product_id,
-                stripe_product_id=stripe_product_id,
-                target_countries=target_countries,
-                include_inactive=include_inactive,
-                percent_assigned_variant=percent_assigned_variant,
-            )
