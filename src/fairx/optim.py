@@ -290,7 +290,10 @@ def sync_stripe_prices(  # noqa: PLR0913
     created: list[HistoricalPricePoint] = []
 
     for price in stripe_client.prices.list(list_params).auto_paging_iter():
-        if price.unit_amount is None:
+        base_unit_amount = price.unit_amount
+        if base_unit_amount is None:
+            base_unit_amount = getattr(price, 'unit_amount_decimal', None)
+        if base_unit_amount is None:
             continue  # skip metered/tiered prices with no fixed unit amount
 
         start_date = datetime.fromtimestamp(
@@ -298,11 +301,15 @@ def sync_stripe_prices(  # noqa: PLR0913
         ).isoformat()
 
         # base currency + any currency_options already set on this price
-        currencies: dict[str, int] = {price.currency: price.unit_amount}
+        currencies: dict[str, int | str] = {
+            price.currency: base_unit_amount,
+        }
         currency_options = getattr(price, 'currency_options', None)
         if currency_options:
             for cur, opts in currency_options.items():
                 unit = getattr(opts, 'unit_amount', None)
+                if unit is None:
+                    unit = getattr(opts, 'unit_amount_decimal', None)
                 if unit is not None:
                     currencies[cur] = unit
 

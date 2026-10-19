@@ -122,10 +122,13 @@ def format_amount_for_stripe(amount: float, currency: str) -> int:
     return int(scaled.to_integral_value(rounding=ROUND_HALF_UP))
 
 
-def parse_amount_from_stripe(unit_amount: int, currency: str) -> float:
-    """Convert a Stripe smallest-unit integer back to a decimal amount."""
+def parse_amount_from_stripe(
+    unit_amount: int | str | Decimal,
+    currency: str,
+) -> float:
+    """Convert a Stripe smallest-unit amount back to a decimal amount."""
     exponent = CURRENCY_EXPONENTS.get(currency.lower(), 2)
-    return float(Decimal(unit_amount) / (Decimal(10) ** exponent))
+    return float(Decimal(str(unit_amount)) / (Decimal(10) ** exponent))
 
 
 def update_multicurrency_prices(  # noqa: PLR0913

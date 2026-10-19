@@ -863,13 +863,14 @@ class TestOptimStripeCheckout:
 
 
 def _make_fake_stripe_price(
-    unit_amount: int,
+    unit_amount: int | None,
     currency: str,
     created: int = 1704067200,
     currency_options: dict | None = None,
 ) -> MagicMock:
     price = MagicMock()
     price.unit_amount = unit_amount
+    price.unit_amount_decimal = None
     price.currency = currency
     price.created = created
     if currency_options is not None:
@@ -1162,6 +1163,76 @@ class TestOptimOnboarding:
         )
         assert 'USA' in calls
         assert 'DEU' in calls
+
+    def test_sync_stripe_prices_reads_base_decimal_amount(
+        self,
+        client: Client,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        calls: list[float] = []
+        self._usd_price.unit_amount = None
+        self._usd_price.unit_amount_decimal = '2999.5'
+        self._inactive_price.unit_amount = None
+
+        def fake_create_hp(
+            product_id: str,
+            price: float,
+            country_code: str,
+            start_date: str,
+            pct: float,
+            **kwargs: Any,
+        ) -> HistoricalPricePoint:
+            calls.append(price)
+            return HistoricalPricePoint.model_validate(HISTORICAL_PRICE_DATA)
+
+        monkeypatch.setattr(
+            client, 'optim_create_historical_price', fake_create_hp
+        )
+
+        client.optim_sync_stripe_prices(
+            PRODUCT_ID,
+            'prod_test',
+            target_countries=['USA'],
+            include_inactive=False,
+        )
+
+        assert calls == [29.995]
+
+    def test_sync_stripe_prices_reads_decimal_currency_option(
+        self,
+        client: Client,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        calls: list[tuple[str, float]] = []
+        eur_opts = MagicMock()
+        eur_opts.unit_amount = None
+        eur_opts.unit_amount_decimal = '2300.5'
+        self._usd_price.currency_options = {'eur': eur_opts}
+        self._inactive_price.unit_amount = None
+
+        def fake_create_hp(
+            product_id: str,
+            price: float,
+            country_code: str,
+            start_date: str,
+            pct: float,
+            **kwargs: Any,
+        ) -> HistoricalPricePoint:
+            calls.append((country_code, price))
+            return HistoricalPricePoint.model_validate(HISTORICAL_PRICE_DATA)
+
+        monkeypatch.setattr(
+            client, 'optim_create_historical_price', fake_create_hp
+        )
+
+        client.optim_sync_stripe_prices(
+            PRODUCT_ID,
+            'prod_test',
+            target_countries=['DEU'],
+            include_inactive=False,
+        )
+
+        assert calls == [('DEU', 23.005)]
 
     def test_sync_stripe_prices_include_inactive_false_skips_inactive(
         self,
