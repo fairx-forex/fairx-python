@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 from fairx import exceptions
 from fairx.models import (
     CountryAmount,
-    CurrencyResolutionStrategy,
     OptimProduct,
     PriceRecommendation,
     StripeCurrencyOptionPreview,
@@ -17,7 +16,6 @@ from fairx.stripe import (
     country_to_currency_code,
     format_amount_for_stripe,
     get_stripe_client,
-    parse_amount_from_stripe,
     resolve_amounts,
 )
 
@@ -310,5 +308,3 @@ def create_product_from_stripe(
     stripe_product = stripe_client.products.retrieve(stripe_product_id)
     name = product_name if product_name is not None else stripe_product.name
     return client.optim_create_product(name, product_category)
-
-

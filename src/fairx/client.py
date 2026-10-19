@@ -226,7 +226,9 @@ class Client:
             )
             raise exceptions.OptimInvalidTimestampError(msg)
 
-        return parsed.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+        return (
+            parsed.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+        )
 
     def optim_create_product(
         self,
@@ -590,7 +592,7 @@ class Client:
                 country_code=country_code,
             )
 
-        def optim_apply_stripe_prices(
+        def optim_apply_stripe_prices(  # noqa: PLR0913
             self,
             product_id: str,
             stripe_price_id: str,
@@ -646,4 +648,3 @@ class Client:
                 product_category=product_category,
                 product_name=product_name,
             )
-

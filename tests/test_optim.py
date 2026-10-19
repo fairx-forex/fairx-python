@@ -902,18 +902,16 @@ class TestOptimStripeCheckout:
     ) -> None:
         line_items = [{'price_data': {'product': 'prod_test'}}]
 
-        def raise_stripe_error(_: dict[str, object]) -> None:
+        def raise_stripe_error(**_: object) -> None:
             msg = 'Stripe request failed'
             raise RuntimeError(msg)
 
-        adapter = optim.StripeOptimAdapter(client.settings.stripe_api_key)
-        original_create = adapter._stripe_client.checkout.sessions.create
+        original_create = stripe.checkout.Session.create
         monkeypatch.setattr(
-            adapter._stripe_client.checkout.sessions,
+            stripe.checkout.Session,
             'create',
             raise_stripe_error,
         )
-        monkeypatch.setattr(optim, 'StripeOptimAdapter', lambda _: adapter)
 
         with pytest.raises(RuntimeError, match='Stripe request failed'):
             client.optim_stripe_create_checkout_session(
@@ -925,7 +923,7 @@ class TestOptimStripeCheckout:
 
         assert line_items == [{'price_data': {'product': 'prod_test'}}]
         monkeypatch.setattr(
-            adapter._stripe_client.checkout.sessions,
+            stripe.checkout.Session,
             'create',
             original_create,
         )
@@ -1040,4 +1038,3 @@ class TestOptimOnboarding:
             'prod_test', 'SaaS', product_name='My Override'
         )
         assert created_args[0][0][0] == 'My Override'
-
