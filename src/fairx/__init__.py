@@ -11,5 +11,5 @@ from fairx.models import (
     PriceRecommendation as PriceRecommendation,
 )
 from fairx.models import (
-    StripePricePreview as StripePricePreview,
+    StripeCurrencyOptionPreview as StripeCurrencyOptionPreview,
 )

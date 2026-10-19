@@ -17,7 +17,7 @@ from fairx.models import (
     HistoricalPricePoint,
     OptimProduct,
     PriceRecommendation,
-    StripePricePreview,
+    StripeCurrencyOptionPreview,
 )
 from fairx.stripe import format_amount_for_stripe, parse_amount_from_stripe
 from tests.optim_test_fixtures import (
@@ -566,24 +566,26 @@ class TestOptimErrorMapping:
 
 
 class TestFairxOptimPriceRecoForStripePreview:
-    def test_preview_returns_stripe_price_previews(
+    def test_preview_returns_stripe_currency_option_previews(
         self,
         client: Client,
         mock_optim_api: niquests_mock_module.MockRouter,
     ) -> None:
         previews = client.optim_preview_fairx_price_reco_for_stripe(PRODUCT_ID)
         assert len(previews) == 2
-        assert all(isinstance(p, StripePricePreview) for p in previews)
+        assert all(
+            isinstance(p, StripeCurrencyOptionPreview) for p in previews
+        )
 
-    def test_preview_sets_currency_from_country_code(
+    def test_preview_groups_countries_by_currency(
         self,
         client: Client,
         mock_optim_api: niquests_mock_module.MockRouter,
     ) -> None:
         previews = client.optim_preview_fairx_price_reco_for_stripe(PRODUCT_ID)
-        by_country = {p.country_code: p for p in previews}
-        assert by_country['DEU'].currency == 'eur'
-        assert by_country['USA'].currency == 'usd'
+        by_currency = {preview.currency: preview for preview in previews}
+        assert by_currency['eur'].countries == ['DEU']
+        assert by_currency['usd'].countries == ['USA']
 
     def test_preview_formats_unit_amount_for_stripe(
         self,
@@ -591,9 +593,9 @@ class TestFairxOptimPriceRecoForStripePreview:
         mock_optim_api: niquests_mock_module.MockRouter,
     ) -> None:
         previews = client.optim_preview_fairx_price_reco_for_stripe(PRODUCT_ID)
-        by_country = {p.country_code: p for p in previews}
-        assert by_country['DEU'].stripe_unit_amount == 2500  # €25.00 → 2500
-        assert by_country['USA'].stripe_unit_amount == 2999  # $29.99 → 2999
+        by_currency = {preview.currency: preview for preview in previews}
+        assert by_currency['eur'].stripe_unit_amount == 2500
+        assert by_currency['usd'].stripe_unit_amount == 2999
 
     def test_preview_does_not_call_stripe(
         self,
@@ -649,6 +651,74 @@ class TestOptimApplyStripePrices:
         assert currency_options['eur']['unit_amount'] == 2500
         # USA recommendation is $29.99 → 2999 cents
         assert currency_options['usd']['unit_amount'] == 2999
+
+    def test_apply_fetches_all_pages_before_resolving_currency_prices(
+        self,
+        client: Client,
+        monkeypatch: pytest.MonkeyPatch,
+        capture_stripe_modify_calls: list,
+    ) -> None:
+        recommendations = [
+            PriceRecommendation.model_validate(
+                {
+                    'customer_id': CUSTOMER_ID,
+                    'product_id': PRODUCT_ID,
+                    'country_code': 'DEU' if index == 0 else 'USA',
+                    'price_recommendation': 10.0 if index == 0 else 29.99,
+                    'updated_at': '2024-01-01T00:00:00Z',
+                    'latest_historical_data_ts': '2024-01-01T00:00:00Z',
+                }
+            )
+            for index in range(20)
+        ]
+        recommendations.append(
+            PriceRecommendation.model_validate(
+                {
+                    'customer_id': CUSTOMER_ID,
+                    'product_id': PRODUCT_ID,
+                    'country_code': 'FRA',
+                    'price_recommendation': 30.0,
+                    'updated_at': '2024-01-01T00:00:00Z',
+                    'latest_historical_data_ts': '2024-01-01T00:00:00Z',
+                }
+            )
+        )
+        requested_pages: list[int] = []
+
+        def get_recommendations(
+            product_id: str,
+            *,
+            page: int,
+            per_page: int,
+            country_code: str | None = None,
+        ) -> list[PriceRecommendation]:
+            requested_pages.append(page)
+            if page == 1:
+                return recommendations[:per_page]
+            if page == 2:
+                return recommendations[per_page:]
+            return []
+
+        monkeypatch.setattr(
+            client, 'optim_get_recommendations', get_recommendations
+        )
+
+        client.optim_apply_stripe_prices(PRODUCT_ID, 'price_test_123')
+
+        assert requested_pages == [1, 2]
+        eur_amount = capture_stripe_modify_calls[0]['currency_options']['eur'][
+            'unit_amount'
+        ]
+        assert eur_amount == format_amount_for_stripe(
+            optim.resolve_amounts(
+                [
+                    optim.CountryAmount(country='DEU', amount=10.0),
+                    optim.CountryAmount(country='FRA', amount=30.0),
+                ],
+                'population_weighted_mean',
+            ),
+            'eur',
+        )
 
     def test_apply_does_not_record_historical_prices_by_default(
         self,

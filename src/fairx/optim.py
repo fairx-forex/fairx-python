@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING, Any, Protocol
 from fairx import exceptions
 from fairx.models import (
     CountryAmount,
+    CurrencyResolutionStrategy,
     OptimProduct,
     PriceRecommendation,
-    StripePricePreview,
+    StripeCurrencyOptionPreview,
 )
 from fairx.stripe import (
     country_to_currency_code,
@@ -72,35 +73,23 @@ class StripeOptimAdapter:
 
     def preview(
         self, recommendations: list[PriceRecommendation]
-    ) -> list[StripePricePreview]:
+    ) -> list[StripeCurrencyOptionPreview]:
         """Convert FairX recommendations to Stripe currency amounts."""
-        return _format_fairx_optim_recommendations_for_stripe(recommendations)
+        return _resolve_recommendations_for_stripe(recommendations)
 
     def apply(
         self,
-        recommendations: list[PriceRecommendation],
+        currency_options: list[StripeCurrencyOptionPreview],
         provider_price_id: str,
     ) -> None:
         """Update a Stripe price's currency options from recommendations."""
-        # Group countries by currency; resolve to one amount per currency.
-        by_currency: dict[str, list[CountryAmount]] = {}
-        for rec in recommendations:
-            currency = country_to_currency_code(rec.country_code)
-            by_currency.setdefault(currency, []).append(
-                CountryAmount(
-                    country=rec.country_code,
-                    amount=rec.price_recommendation,
-                )
-            )
-        currency_options: dict[str, dict[str, int]] = {}
-        for currency, amounts in by_currency.items():
-            resolved = resolve_amounts(amounts, 'population_weighted_mean')
-            currency_options[currency] = {
-                'unit_amount': format_amount_for_stripe(resolved, currency),
-            }
+        stripe_currency_options = {
+            option.currency: {'unit_amount': option.stripe_unit_amount}
+            for option in currency_options
+        }
         self._stripe_client.prices.update(
             provider_price_id,
-            {'currency_options': currency_options},
+            {'currency_options': stripe_currency_options},
         )
 
     def checkout(
@@ -157,24 +146,66 @@ class StripeOptimAdapter:
         return stripe_client.checkout.sessions.create(checkout_options)
 
 
-def _format_fairx_optim_recommendations_for_stripe(
+def _resolve_recommendations_for_stripe(
     recommendations: list[PriceRecommendation],
-) -> list[StripePricePreview]:
-    """Format FairX Optim recommendations as Stripe-ready price previews."""
-    result = []
+) -> list[StripeCurrencyOptionPreview]:
+    """Resolve country recommendations into Stripe currency options."""
+    by_currency: dict[str, list[CountryAmount]] = {}
     for rec in recommendations:
         currency = country_to_currency_code(rec.country_code)
+        by_currency.setdefault(currency, []).append(
+            CountryAmount(
+                country=rec.country_code,
+                amount=rec.price_recommendation,
+            )
+        )
+
+    result = []
+    for currency, amounts in by_currency.items():
+        resolved_amount = resolve_amounts(amounts, 'population_weighted_mean')
         result.append(
-            StripePricePreview(
-                country_code=rec.country_code,
+            StripeCurrencyOptionPreview(
                 currency=currency,
-                recommended_price=rec.price_recommendation,
+                recommended_price=resolved_amount,
                 stripe_unit_amount=format_amount_for_stripe(
-                    rec.price_recommendation, currency
+                    resolved_amount, currency
                 ),
+                countries=[amount.country for amount in amounts],
             )
         )
     return result
+
+
+def _get_recommendations_for_stripe(
+    client: Client,
+    product_id: str,
+    *,
+    page: int,
+    per_page: int,
+    country_code: str | None,
+) -> list[PriceRecommendation]:
+    """Fetch a complete product scope or one explicitly selected country."""
+    recommendations = client.optim_get_recommendations(
+        product_id,
+        page=page,
+        per_page=per_page,
+        country_code=country_code,
+    )
+    if country_code is not None:
+        return recommendations
+
+    while len(recommendations) % per_page == 0:
+        next_page = page + len(recommendations) // per_page
+        next_recommendations = client.optim_get_recommendations(
+            product_id,
+            page=next_page,
+            per_page=per_page,
+        )
+        recommendations.extend(next_recommendations)
+        if len(next_recommendations) < per_page:
+            break
+
+    return recommendations
 
 
 def preview_fairx_price_reco_for_stripe(
@@ -184,12 +215,16 @@ def preview_fairx_price_reco_for_stripe(
     page: int = 1,
     per_page: int = 20,
     country_code: str | None = None,
-) -> list[StripePricePreview]:
+) -> list[StripeCurrencyOptionPreview]:
     """Format FairX Optim recommendations for Stripe without calling Stripe."""
-    recommendations = client.optim_get_recommendations(
-        product_id, page=page, per_page=per_page, country_code=country_code
+    recommendations = _get_recommendations_for_stripe(
+        client,
+        product_id,
+        page=page,
+        per_page=per_page,
+        country_code=country_code,
     )
-    return _format_fairx_optim_recommendations_for_stripe(recommendations)
+    return _resolve_recommendations_for_stripe(recommendations)
 
 
 def apply_stripe_prices(  # noqa: PLR0913
@@ -204,11 +239,16 @@ def apply_stripe_prices(  # noqa: PLR0913
     percent_assigned_variant: float = 100.0,
 ) -> None:
     """Apply recommendations and optionally record published price variants."""
-    recommendations = client.optim_get_recommendations(
-        product_id, page=page, per_page=per_page, country_code=country_code
+    recommendations = _get_recommendations_for_stripe(
+        client,
+        product_id,
+        page=page,
+        per_page=per_page,
+        country_code=country_code,
     )
+    currency_options = _resolve_recommendations_for_stripe(recommendations)
     StripeOptimAdapter(client.settings.stripe_api_key).apply(
-        recommendations, stripe_price_id
+        currency_options, stripe_price_id
     )
     if record_price_update_in_fairx_optim:
         start_date = datetime.now(timezone.utc)

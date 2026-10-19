@@ -87,11 +87,10 @@ class PriceRecommendation(BaseModel):
     latest_historical_data_ts: datetime
 
 
-class StripePricePreview(BaseModel):
-    """A FairX recommendation converted to Stripe's minor currency unit."""
+class StripeCurrencyOptionPreview(BaseModel):
+    """A Stripe currency option resolved from FairX country recommendations."""
 
-    country_code: str
     currency: str
     recommended_price: float
-    # formatted for Stripe's smallest currency unit
     stripe_unit_amount: int
+    countries: list[str]

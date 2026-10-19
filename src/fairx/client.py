@@ -21,7 +21,7 @@ from fairx.models import (
     OptimProduct,
     PriceRecommendation,
     SameCurrencyPolicy,
-    StripePricePreview,
+    StripeCurrencyOptionPreview,
 )
 
 HTTP_STATUS_UNAUTHORIZED = 401
@@ -580,7 +580,7 @@ class Client:
             page: int = 1,
             per_page: int = 20,
             country_code: str | None = None,
-        ) -> list[StripePricePreview]:
+        ) -> list[StripeCurrencyOptionPreview]:
             """Format FairX Optim recommendations for Stripe locally."""
             return optim.preview_fairx_price_reco_for_stripe(
                 client=self,
