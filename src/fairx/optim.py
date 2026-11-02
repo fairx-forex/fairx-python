@@ -2,22 +2,457 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Protocol
+from datetime import datetime, timedelta, timezone
+from math import isfinite
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
+
+from niquests import HTTPError
 
 from fairx import exceptions
 from fairx.models import (
     CountryAmount,
+    HistoricalPricePoint,
     OptimProduct,
     PriceRecommendation,
-    StripeCurrencyOptionPreview,
+    StripeCurrencyOptionCandidate,
 )
-from fairx.stripe import (
-    country_to_currency_code,
-    format_amount_for_stripe,
-    get_stripe_client,
-    resolve_amounts,
-)
+
+OPTIM_MIN_PERCENT_ASSIGNED_VARIANT = 0.0
+OPTIM_MAX_PERCENT_ASSIGNED_VARIANT = 100.0
+OPTIM_MAX_PER_PAGE = 100
+OPTIM_HISTORY_DUPLICATE_WINDOW = timedelta(minutes=5)
+OPTIM_HISTORY_PAGE_SIZE = 100
+HTTP_STATUS_UNAUTHORIZED = 401
+HTTP_STATUS_PAYMENT_REQUIRED = 402
+HTTP_STATUS_NOT_FOUND = 404
+HTTP_STATUS_TOO_MANY_REQUESTS = 429
+
+
+def _raise_for_http_error(error: HTTPError, path: str) -> NoReturn:
+    """Map Optim API errors to the SDK's public exception types."""
+    if error.response is None:
+        raise error
+    status = error.response.status_code
+    if status == HTTP_STATUS_UNAUTHORIZED:
+        body = error.response.json()
+        if body.get('error') == 'Missing API key':
+            raise exceptions.MissingApiKeyError from error
+        raise exceptions.InvalidApiKeyError from error
+    if status == HTTP_STATUS_PAYMENT_REQUIRED:
+        raise exceptions.ExpiredApiKeyError from error
+    if status == HTTP_STATUS_TOO_MANY_REQUESTS:
+        raise exceptions.RateLimitExceededError from error
+    if status == HTTP_STATUS_NOT_FOUND:
+        if '/historical-prices/' in path:
+            raise exceptions.OptimHistoricalPriceNotFoundError from error
+        if '/recommendations/' in path:
+            raise exceptions.OptimRecommendationNotFoundError from error
+        raise exceptions.OptimProductNotFoundError from error
+    raise error
+
+
+def _validate_pagination(page: int, per_page: int) -> None:
+    if page < 1:
+        msg = f'page must be at least 1; got {page}'
+        raise exceptions.OptimInvalidPaginationError(msg)
+    if per_page < 1 or per_page > OPTIM_MAX_PER_PAGE:
+        msg = (
+            f'per_page must be between 1 and {OPTIM_MAX_PER_PAGE}; '
+            f'got {per_page}'
+        )
+        raise exceptions.OptimInvalidPaginationError(msg)
+
+
+def _validate_non_negative(
+    field_name: str,
+    value: float,
+    *,
+    error_type: type[
+        exceptions.OptimInvalidPriceError | exceptions.OptimInvalidCountError
+    ],
+) -> None:
+    if not isfinite(value) or value < 0:
+        msg = f'{field_name} must be greater than or equal to 0; got {value}'
+        raise error_type(msg)
+
+
+def _validate_percent_assigned_variant(value: float) -> None:
+    if (
+        not isfinite(value)
+        or value < OPTIM_MIN_PERCENT_ASSIGNED_VARIANT
+        or value > OPTIM_MAX_PERCENT_ASSIGNED_VARIANT
+    ):
+        msg = (
+            'percent_assigned_variant must be between '
+            f'{OPTIM_MIN_PERCENT_ASSIGNED_VARIANT:.0f} and '
+            f'{OPTIM_MAX_PERCENT_ASSIGNED_VARIANT:.0f};'
+            f' got {value}'
+        )
+        raise exceptions.OptimInvalidPercentAssignedVariantError(msg)
+
+
+def _normalize_timestamp(value: str | datetime, *, field_name: str) -> str:
+    parsed: datetime
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except ValueError as exc:
+            msg = (
+                f'{field_name} must be a valid ISO 8601 datetime string '
+                f'or datetime object; got {value!r}'
+            )
+            raise exceptions.OptimInvalidTimestampError(msg) from exc
+    else:
+        parsed = value
+
+    if parsed.tzinfo is None:
+        msg = f'{field_name} must include timezone information; got {value!r}'
+        raise exceptions.OptimInvalidTimestampError(msg)
+
+    return parsed.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def create_product(
+    client: Client,
+    product_name: str,
+    product_category: str,
+) -> OptimProduct:
+    """Create a product for FairX price optimization."""
+    path = '/v1/optim/products'
+    response = client.http_client.post(
+        path,
+        json={
+            'product_name': product_name,
+            'product_category': product_category,
+        },
+    )
+    try:
+        response.raise_for_status()
+        return OptimProduct.model_validate(response.json()['result'])
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def list_products(  # noqa: PLR0913
+    client: Client,
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    product_category: str | None = None,
+    search: str | None = None,
+    order_by: Literal[
+        'product_name', 'product_category', 'created_at', 'updated_at'
+    ]
+    | None = None,
+    order_by_direction: Literal['asc', 'desc'] = 'desc',
+) -> list[OptimProduct]:
+    """List Optim products with optional filters and ordering."""
+    _validate_pagination(page, per_page)
+    path = '/v1/optim/products'
+    params: dict[str, str] = {
+        'page': str(page),
+        'per_page': str(per_page),
+    }
+    if product_category is not None:
+        params['product_category'] = product_category
+    if search is not None:
+        params['search'] = search
+    if order_by is not None:
+        params['order_by'] = order_by
+        params['order_by_direction'] = order_by_direction
+    response = client.http_client.get(path, params=params)
+    try:
+        response.raise_for_status()
+        return [
+            OptimProduct.model_validate(row)
+            for row in response.json()['result']
+        ]
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def get_product(client: Client, product_id: str) -> OptimProduct:
+    """Retrieve an Optim product by its FairX product ID."""
+    path = f'/v1/optim/products/{product_id}'
+    response = client.http_client.get(path)
+    try:
+        response.raise_for_status()
+        return OptimProduct.model_validate(response.json()['result'])
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def update_product(
+    client: Client,
+    product_id: str,
+    *,
+    product_name: str | None = None,
+    product_category: str | None = None,
+) -> OptimProduct:
+    """Update the provided fields of an Optim product."""
+    path = f'/v1/optim/products/{product_id}'
+    body: dict[str, str] = {}
+    if product_name is not None:
+        body['product_name'] = product_name
+    if product_category is not None:
+        body['product_category'] = product_category
+    response = client.http_client.put(path, json=body)
+    try:
+        response.raise_for_status()
+        return OptimProduct.model_validate(response.json()['result'])
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def delete_product(client: Client, product_id: str) -> None:
+    """Delete an Optim product by its FairX product ID."""
+    path = f'/v1/optim/products/{product_id}'
+    response = client.http_client.delete(path)
+    try:
+        response.raise_for_status()
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def create_historical_price(  # noqa: PLR0913
+    client: Client,
+    product_id: str,
+    price: float,
+    country_code: str,
+    *,
+    start_date: str | datetime,
+    percent_assigned_variant: float,
+    impression_count: int | None = None,
+    sales_count: int | None = None,
+) -> HistoricalPricePoint:
+    """Create a price record; omit counts unless they are known."""
+    _validate_non_negative(
+        'price', price, error_type=exceptions.OptimInvalidPriceError
+    )
+    if impression_count is not None:
+        _validate_non_negative(
+            'impression_count',
+            impression_count,
+            error_type=exceptions.OptimInvalidCountError,
+        )
+    if sales_count is not None:
+        _validate_non_negative(
+            'sales_count',
+            sales_count,
+            error_type=exceptions.OptimInvalidCountError,
+        )
+    _validate_percent_assigned_variant(percent_assigned_variant)
+    path = f'/v1/optim/products/{product_id}/historical-prices'
+    body = {
+        'price': price,
+        'country_code': country_code,
+        'start_date': _normalize_timestamp(
+            start_date, field_name='start_date'
+        ),
+        'percent_assigned_variant': percent_assigned_variant,
+    }
+    if impression_count is not None:
+        body['impression_count'] = impression_count
+    if sales_count is not None:
+        body['sales_count'] = sales_count
+    response = client.http_client.post(path, json=body)
+    try:
+        response.raise_for_status()
+        return HistoricalPricePoint.model_validate(response.json()['result'])
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def list_historical_prices(  # noqa: PLR0913
+    client: Client,
+    product_id: str,
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    country_code: str | None = None,
+    order_by: Literal['start_date', 'updated_at', 'price'] | None = None,
+    order_by_direction: Literal['asc', 'desc'] = 'desc',
+) -> list[HistoricalPricePoint]:
+    """List historical price records for an Optim product."""
+    _validate_pagination(page, per_page)
+    path = f'/v1/optim/products/{product_id}/historical-prices'
+    params: dict[str, str] = {
+        'page': str(page),
+        'per_page': str(per_page),
+    }
+    if country_code is not None:
+        params['country_code'] = country_code
+    if order_by is not None:
+        params['order_by'] = order_by
+        params['order_by_direction'] = order_by_direction
+    response = client.http_client.get(path, params=params)
+    try:
+        response.raise_for_status()
+        return [
+            HistoricalPricePoint.model_validate(row)
+            for row in response.json()['result']
+        ]
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def get_historical_price(
+    client: Client,
+    product_id: str,
+    price_id: str,
+) -> HistoricalPricePoint:
+    """Retrieve an Optim historical price record."""
+    path = f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
+    response = client.http_client.get(path)
+    try:
+        response.raise_for_status()
+        return HistoricalPricePoint.model_validate(response.json()['result'])
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def update_historical_price(  # noqa: PLR0913
+    client: Client,
+    product_id: str,
+    price_id: str,
+    *,
+    price: float | None = None,
+    country_code: str | None = None,
+    impression_count: int | None = None,
+    sales_count: int | None = None,
+    start_date: str | datetime | None = None,
+    percent_assigned_variant: float | None = None,
+) -> HistoricalPricePoint:
+    """Update fields on an Optim historical price record."""
+    path = f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
+    body: dict[str, object] = {}
+    if price is not None:
+        _validate_non_negative(
+            'price', price, error_type=exceptions.OptimInvalidPriceError
+        )
+        body['price'] = price
+    if country_code is not None:
+        body['country_code'] = country_code
+    if impression_count is not None:
+        _validate_non_negative(
+            'impression_count',
+            impression_count,
+            error_type=exceptions.OptimInvalidCountError,
+        )
+        body['impression_count'] = impression_count
+    if sales_count is not None:
+        _validate_non_negative(
+            'sales_count',
+            sales_count,
+            error_type=exceptions.OptimInvalidCountError,
+        )
+        body['sales_count'] = sales_count
+    if start_date is not None:
+        body['start_date'] = _normalize_timestamp(
+            start_date, field_name='start_date'
+        )
+    if percent_assigned_variant is not None:
+        _validate_percent_assigned_variant(percent_assigned_variant)
+        body['percent_assigned_variant'] = percent_assigned_variant
+    response = client.http_client.put(path, json=body)
+    try:
+        response.raise_for_status()
+        return HistoricalPricePoint.model_validate(response.json()['result'])
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def delete_historical_price(
+    client: Client,
+    product_id: str,
+    price_id: str,
+) -> None:
+    """Delete an Optim historical price record."""
+    path = f'/v1/optim/products/{product_id}/historical-prices/{price_id}'
+    response = client.http_client.delete(path)
+    try:
+        response.raise_for_status()
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def get_recommendations(
+    client: Client,
+    product_id: str,
+    *,
+    country_code: str | None = None,
+    order_by: Literal['updated_at', 'country_code', 'price_recommendation']
+    | None = None,
+    order_by_direction: Literal['asc', 'desc'] = 'desc',
+) -> list[PriceRecommendation]:
+    """List all FairX recommendations matching the optional country filter."""
+    path = f'/v1/optim/products/{product_id}/recommendations'
+    params: dict[str, str] = {
+        'page': '1',
+        'per_page': str(OPTIM_MAX_PER_PAGE),
+    }
+    if country_code is not None:
+        params['country_code'] = country_code
+    if order_by is not None:
+        params['order_by'] = order_by
+        params['order_by_direction'] = order_by_direction
+
+    recommendations = []
+    page = 1
+    total_count: int | None = None
+    while total_count is None or len(recommendations) < total_count:
+        params['page'] = str(page)
+        response = client.http_client.get(path, params=params)
+        try:
+            response.raise_for_status()
+            payload = response.json()
+        except HTTPError as error:
+            _raise_for_http_error(error, path)
+
+        page_recommendations = [
+            PriceRecommendation.model_validate(row)
+            for row in payload['result']
+        ]
+        if total_count is None:
+            total_count = payload['result_info']['total_count']
+        if not page_recommendations and len(recommendations) < total_count:
+            msg = (
+                'FairX returned no recommendations before total_count '
+                'was reached'
+            )
+            raise exceptions.OptimError(msg)
+        recommendations.extend(page_recommendations)
+        page += 1
+
+    return recommendations
+
+
+def get_recommendation(
+    client: Client,
+    product_id: str,
+    country_code: str,
+) -> PriceRecommendation:
+    """Retrieve a country-specific FairX price recommendation."""
+    path = f'/v1/optim/products/{product_id}/recommendations/{country_code}'
+    response = client.http_client.get(path)
+    try:
+        response.raise_for_status()
+        return PriceRecommendation.model_validate(response.json()['result'])
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
+def get_recommendations_for_countries(
+    client: Client,
+    product_id: str,
+    country_codes: list[str],
+) -> dict[str, PriceRecommendation]:
+    """Retrieve the current recommendation for each country code."""
+    return {
+        country_code: client.optim_get_recommendation(product_id, country_code)
+        for country_code in dict.fromkeys(country_codes)
+    }
+
 
 if TYPE_CHECKING:
     import sys
@@ -41,22 +476,20 @@ class PricingProvider(Protocol):
     def preview(
         self,
         recommendations: list[PriceRecommendation],
-    ) -> Sequence[object]:
+    ) -> Sequence[StripeCurrencyOptionCandidate]:
         """Convert recommendations to provider-specific previews."""
 
     def apply(
         self,
-        recommendations: list[PriceRecommendation],
+        approved_candidates: list[StripeCurrencyOptionCandidate],
         provider_price_id: str,
     ) -> None:
-        """Apply recommendations to an existing provider price."""
+        """Apply approved candidates to an existing provider price."""
 
     def checkout(
         self,
         recommendation: PriceRecommendation,
         region_code: str,
-        *,
-        add_metadata: bool,
         options: dict[str, Any],
     ) -> object:
         """Create a provider checkout using the recommendation."""
@@ -67,17 +500,19 @@ class StripeOptimAdapter:
 
     def __init__(self, api_key: str | None) -> None:
         """Create an adapter backed by the configured Stripe client."""
+        from fairx.stripe import get_stripe_client  # noqa: PLC0415
+
         self._stripe_client = get_stripe_client(api_key)
 
     def preview(
         self, recommendations: list[PriceRecommendation]
-    ) -> list[StripeCurrencyOptionPreview]:
+    ) -> list[StripeCurrencyOptionCandidate]:
         """Convert FairX recommendations to Stripe currency amounts."""
         return _resolve_recommendations_for_stripe(recommendations)
 
     def apply(
         self,
-        currency_options: list[StripeCurrencyOptionPreview],
+        currency_options: list[StripeCurrencyOptionCandidate],
         provider_price_id: str,
     ) -> None:
         """Update a Stripe price's currency options from recommendations."""
@@ -94,11 +529,14 @@ class StripeOptimAdapter:
         self,
         recommendation: PriceRecommendation,
         region_code: str,
-        *,
-        add_metadata: bool,
         options: dict[str, Any],
     ) -> stripe.checkout.Session:
         """Create a Stripe checkout session with a FairX-derived price."""
+        from fairx.stripe import (  # noqa: PLC0415
+            country_to_currency_code,
+            format_amount_for_stripe,
+        )
+
         stripe_client = self._stripe_client
 
         if not (line_items := options.get('line_items')):
@@ -134,20 +572,30 @@ class StripeOptimAdapter:
             for line_item in line_items
         ]
 
-        if add_metadata:
-            checkout_options['metadata'] = {
-                **options.get('metadata', {}),
-                'fairx_product_id': recommendation.product_id,
-                'fairx_transaction_country': region_code,
-            }
-
         return stripe_client.checkout.sessions.create(checkout_options)
 
 
 def _resolve_recommendations_for_stripe(
     recommendations: list[PriceRecommendation],
-) -> list[StripeCurrencyOptionPreview]:
+) -> list[StripeCurrencyOptionCandidate]:
     """Resolve country recommendations into Stripe currency options."""
+    from fairx.stripe import (  # noqa: PLC0415
+        country_to_currency_code,
+        format_amount_for_stripe,
+        resolve_amounts,
+    )
+
+    product_ids = {
+        recommendation.product_id for recommendation in recommendations
+    }
+    if len(product_ids) > 1:
+        msg = 'Recommendations must belong to one FairX product'
+        raise ValueError(msg)
+
+    if not recommendations:
+        return []
+
+    product_id = recommendations[0].product_id
     by_currency: dict[str, list[CountryAmount]] = {}
     for rec in recommendations:
         currency = country_to_currency_code(rec.country_code)
@@ -162,7 +610,8 @@ def _resolve_recommendations_for_stripe(
     for currency, amounts in by_currency.items():
         resolved_amount = resolve_amounts(amounts, 'population_weighted_mean')
         result.append(
-            StripeCurrencyOptionPreview(
+            StripeCurrencyOptionCandidate(
+                product_id=product_id,
                 currency=currency,
                 recommended_price=resolved_amount,
                 stripe_unit_amount=format_amount_for_stripe(
@@ -174,102 +623,158 @@ def _resolve_recommendations_for_stripe(
     return result
 
 
-def _get_recommendations_for_stripe(
-    client: Client,
-    product_id: str,
-    *,
-    page: int,
-    per_page: int,
-    country_code: str | None,
-) -> list[PriceRecommendation]:
-    """Fetch a complete product scope or one explicitly selected country."""
-    recommendations = client.optim_get_recommendations(
-        product_id,
-        page=page,
-        per_page=per_page,
-        country_code=country_code,
-    )
-    if country_code is not None:
-        return recommendations
-
-    while len(recommendations) % per_page == 0:
-        next_page = page + len(recommendations) // per_page
-        next_recommendations = client.optim_get_recommendations(
-            product_id,
-            page=next_page,
-            per_page=per_page,
-        )
-        recommendations.extend(next_recommendations)
-        if len(next_recommendations) < per_page:
-            break
-
-    return recommendations
-
-
-def preview_fairx_price_reco_for_stripe(
-    client: Client,
-    product_id: str,
-    *,
-    page: int = 1,
-    per_page: int = 20,
-    country_code: str | None = None,
-) -> list[StripeCurrencyOptionPreview]:
-    """Format FairX Optim recommendations for Stripe without calling Stripe."""
-    recommendations = _get_recommendations_for_stripe(
-        client,
-        product_id,
-        page=page,
-        per_page=per_page,
-        country_code=country_code,
-    )
+def preview_stripe_prices(
+    recommendations: list[PriceRecommendation],
+) -> list[StripeCurrencyOptionCandidate]:
+    """Resolve caller-held recommendations into reviewable candidates."""
     return _resolve_recommendations_for_stripe(recommendations)
 
 
-def apply_stripe_prices(  # noqa: PLR0913
+def apply_stripe_prices(
+    client: Client,
+    stripe_price_id: str,
+    approved_candidates: list[StripeCurrencyOptionCandidate],
+    *,
+    percent_assigned_variant: float = 100.0,
+) -> list[HistoricalPricePoint]:
+    """Apply approved Stripe prices, then record them in FairX history."""
+    currencies = [candidate.currency for candidate in approved_candidates]
+    if not approved_candidates or len(currencies) != len(set(currencies)):
+        msg = 'Pass at least one candidate with unique currencies'
+        raise ValueError(msg)
+    product_ids = {candidate.product_id for candidate in approved_candidates}
+    if len(product_ids) > 1:
+        msg = 'All candidates must belong to one FairX product'
+        raise ValueError(msg)
+    if not isfinite(percent_assigned_variant) or not (
+        OPTIM_MIN_PERCENT_ASSIGNED_VARIANT
+        <= percent_assigned_variant
+        <= OPTIM_MAX_PERCENT_ASSIGNED_VARIANT
+    ):
+        msg = (
+            'percent_assigned_variant must be between '
+            f'{OPTIM_MIN_PERCENT_ASSIGNED_VARIANT:.0f} and '
+            f'{OPTIM_MAX_PERCENT_ASSIGNED_VARIANT:.0f}'
+        )
+        raise exceptions.OptimInvalidPercentAssignedVariantError(msg)
+
+    recorded_countries: set[str] = set()
+    for candidate in approved_candidates:
+        if not candidate.countries:
+            msg = 'Each candidate must include at least one country'
+            raise ValueError(msg)
+        for country_code in candidate.countries:
+            if country_code in recorded_countries:
+                msg = f'Country {country_code} appears in multiple candidates'
+                raise ValueError(msg)
+            recorded_countries.add(country_code)
+
+    StripeOptimAdapter(client.settings.stripe_api_key).apply(
+        approved_candidates, provider_price_id=stripe_price_id
+    )
+    return _record_published_prices(
+        client,
+        next(iter(product_ids)),
+        approved_candidates,
+        percent_assigned_variant=percent_assigned_variant,
+    )
+
+
+def _record_published_prices(
     client: Client,
     product_id: str,
-    stripe_price_id: str,
+    approved_candidates: list[StripeCurrencyOptionCandidate],
     *,
-    page: int = 1,
-    per_page: int = 20,
-    country_code: str | None = None,
-    record_price_update_in_fairx_optim: bool = False,
     percent_assigned_variant: float = 100.0,
-) -> None:
-    """Apply recommendations and optionally record published price variants."""
-    recommendations = _get_recommendations_for_stripe(
-        client,
-        product_id,
-        page=page,
-        per_page=per_page,
-        country_code=country_code,
-    )
-    currency_options = _resolve_recommendations_for_stripe(recommendations)
-    StripeOptimAdapter(client.settings.stripe_api_key).apply(
-        currency_options, stripe_price_id
-    )
-    if record_price_update_in_fairx_optim:
-        start_date = datetime.now(timezone.utc)
-        for recommendation in recommendations:
-            client.optim_create_historical_price(
-                product_id,
-                recommendation.price_recommendation,
-                recommendation.country_code,
-                start_date,
+) -> list[HistoricalPricePoint]:
+    """Record applied currency amounts for each selected country in FairX."""
+    from fairx.stripe import parse_amount_from_stripe  # noqa: PLC0415
+
+    records = []
+    start_date = datetime.now(timezone.utc)
+    for candidate in approved_candidates:
+        price = parse_amount_from_stripe(
+            candidate.stripe_unit_amount, candidate.currency
+        )
+        for country_code in candidate.countries:
+            existing = _find_recent_matching_historical_price(
+                client,
+                candidate,
+                country_code,
                 percent_assigned_variant,
+                start_date,
             )
+            if existing is not None:
+                records.append(existing)
+                continue
+            records.append(
+                client.optim_create_historical_price(
+                    product_id,
+                    price,
+                    country_code,
+                    start_date,
+                    percent_assigned_variant,
+                )
+            )
+    return records
+
+
+def _find_recent_matching_historical_price(
+    client: Client,
+    candidate: StripeCurrencyOptionCandidate,
+    country_code: str,
+    percent_assigned_variant: float,
+    now: datetime,
+) -> HistoricalPricePoint | None:
+    """Find an identical price recorded today or in the last five minutes."""
+    from fairx.stripe import parse_amount_from_stripe  # noqa: PLC0415
+
+    price = parse_amount_from_stripe(
+        candidate.stripe_unit_amount, candidate.currency
+    )
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    recent_start = now - OPTIM_HISTORY_DUPLICATE_WINDOW
+    relevant_start = min(day_start, recent_start)
+    page = 1
+    while True:
+        points = client.optim_list_historical_prices(
+            candidate.product_id,
+            page=page,
+            per_page=OPTIM_HISTORY_PAGE_SIZE,
+            country_code=country_code,
+            order_by='start_date',
+            order_by_direction='desc',
+        )
+        for point in points:
+            point_start = point.start_date.astimezone(timezone.utc)
+            if (
+                point.country_code == country_code
+                and point.price == price
+                and point.percent_assigned_variant == percent_assigned_variant
+                and (
+                    point_start.date() == now.date()
+                    or recent_start <= point_start <= now
+                )
+            ):
+                return point
+
+        if len(points) < OPTIM_HISTORY_PAGE_SIZE:
+            return None
+        if (
+            min(point.start_date for point in points).astimezone(timezone.utc)
+            < relevant_start
+        ):
+            return None
+        page += 1
 
 
 def stripe_create_checkout_session(
     client: Client,
-    product_id: str,
+    recommendation: PriceRecommendation,
     transaction_country: str,
-    *,
-    add_metadata: bool = False,
     **kwargs: Unpack[CheckoutCreateParams],
 ) -> stripe.checkout.Session:
     """Create a Stripe checkout session using a country recommendation."""
-    # validate before the API round-trip — same ordering as API 1
     line_items = kwargs.get('line_items')
     if not line_items:
         raise exceptions.StripeLineItemsMissingError
@@ -285,13 +790,9 @@ def stripe_create_checkout_session(
         if 'unit_amount' in price_data:
             raise exceptions.StripeUnitAmountIncludedError
 
-    recommendation = client.optim_get_recommendation(
-        product_id, transaction_country
-    )
     return StripeOptimAdapter(client.settings.stripe_api_key).checkout(
         recommendation,
         transaction_country,
-        add_metadata=add_metadata,
         options=dict(kwargs),
     )
 
@@ -304,6 +805,8 @@ def create_product_from_stripe(
     product_name: str | None = None,
 ) -> OptimProduct:
     """Register a Stripe product in FairX Optim."""
+    from fairx.stripe import get_stripe_client  # noqa: PLC0415
+
     stripe_client = get_stripe_client(client.settings.stripe_api_key)
     stripe_product = stripe_client.products.retrieve(stripe_product_id)
     name = product_name if product_name is not None else stripe_product.name

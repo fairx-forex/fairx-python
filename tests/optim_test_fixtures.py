@@ -84,6 +84,11 @@ def mock_optim_api(
     niquests_mock.get(f'{hist_url}?page=1&per_page=20').respond(
         json={'result': [HISTORICAL_PRICE_DATA]}, status_code=200
     )
+    for country_code in ('DEU', 'FRA', 'USA'):
+        niquests_mock.get(
+            f'{hist_url}?page=1&per_page=100&country_code={country_code}'
+            '&order_by=start_date&order_by_direction=desc'
+        ).respond(json={'result': []}, status_code=200)
     niquests_mock.get(hist_item_url).respond(
         json={'result': HISTORICAL_PRICE_DATA}, status_code=200
     )
@@ -93,8 +98,30 @@ def mock_optim_api(
     )
     niquests_mock.delete(hist_item_url).respond(status_code=204)
 
-    niquests_mock.get(f'{recs_url}?page=1&per_page=20').respond(
-        json={'result': [RECOMMENDATION_DEU, RECOMMENDATION_USA]},
+    niquests_mock.get(f'{recs_url}?page=1&per_page=100').respond(
+        json={
+            'result': [RECOMMENDATION_DEU, RECOMMENDATION_USA],
+            'result_info': {
+                'count': 2,
+                'page': 1,
+                'per_page': 100,
+                'total_count': 2,
+            },
+        },
+        status_code=200,
+    )
+    niquests_mock.get(
+        f'{recs_url}?page=1&per_page=100&country_code=DEU'
+    ).respond(
+        json={
+            'result': [RECOMMENDATION_DEU],
+            'result_info': {
+                'count': 1,
+                'page': 1,
+                'per_page': 100,
+                'total_count': 1,
+            },
+        },
         status_code=200,
     )
     niquests_mock.get(rec_deu_url).respond(

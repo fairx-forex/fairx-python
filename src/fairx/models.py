@@ -87,10 +87,14 @@ class PriceRecommendation(BaseModel):
     latest_historical_data_ts: datetime
 
 
-class StripeCurrencyOptionPreview(BaseModel):
-    """A Stripe currency option resolved from FairX country recommendations."""
+class StripeCurrencyOptionCandidate(BaseModel):
+    """A reviewed Stripe currency option derived from FairX recommendations."""
 
+    product_id: str
     currency: str
     recommended_price: float
     stripe_unit_amount: int
     countries: list[str]
+
+
+StripeCurrencyOptionPreview = StripeCurrencyOptionCandidate

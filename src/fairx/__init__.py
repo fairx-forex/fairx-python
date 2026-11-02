@@ -11,5 +11,8 @@ from fairx.models import (
     PriceRecommendation as PriceRecommendation,
 )
 from fairx.models import (
+    StripeCurrencyOptionCandidate as StripeCurrencyOptionCandidate,
+)
+from fairx.models import (
     StripeCurrencyOptionPreview as StripeCurrencyOptionPreview,
 )

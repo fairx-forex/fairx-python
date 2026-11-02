@@ -705,17 +705,16 @@ class TestCheckoutSuccessScenarios:
         assert line_items[1]['price_data']['currency'] == 'cad'
         assert line_items[1]['price_data']['unit_amount'] == 272306
 
-    def test_checkout_adds_metadata_without_clobbering_existing_values(
+    def test_checkout_preserves_caller_metadata_without_injecting_fields(
         self,
         mock_fairx_api: niquests_mock.MockRouter,
         capture_stripe_checkout_create_calls: list[dict[str, object]],
     ) -> None:
-        """Optional FairX metadata should merge into caller metadata."""
+        """The SDK should not add FairX-specific Stripe metadata."""
         create_checkout_session(
             client=self.client,
             source_country='USA',
             transaction_country='DEU',
-            add_metadata=True,
             line_items=[
                 {
                     'price_data': {
@@ -732,11 +731,7 @@ class TestCheckoutSuccessScenarios:
         )
 
         payload = capture_stripe_checkout_create_calls[0]
-        assert payload['metadata'] == {
-            'order_id': 'ord_123',
-            'fairx_source_country': 'USA',
-            'fairx_transaction_country': 'DEU',
-        }
+        assert payload['metadata'] == {'order_id': 'ord_123'}
 
 
 class TestCheckoutStripeErrorHandling:

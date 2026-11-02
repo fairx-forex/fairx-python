@@ -269,6 +269,31 @@ client.stripe_update_multicurrency_prices(
 
 The call above sets `usd` to `$29.99`, then derives fair prices for `eur`, `jpy`, `cad`, and `gbp` via FairX. Stripe receives all five currency options in one `Price.modify` call.
 
+### Staged Optim recommendations
+
+Optim recommendation publication is deliberately split into separate calls. Your backend can retain the recommendations and candidates, present them for review, and pass only the approved candidates to Stripe:
+
+```python
+recommendations_by_country = client.optim_get_recommendations_for_countries(
+    'fairx_product_id',
+    ['DEU', 'FRA', 'JPN'],
+)
+candidates = client.optim_preview_stripe_prices(
+    list(recommendations_by_country.values())
+)
+
+# Load only candidates confirmed by your review flow.
+approved_candidates = load_approved_candidates('release-2025-03')
+client.optim_apply_stripe_prices(
+    'price_1Abc123',
+    approved_candidates,
+)
+```
+
+Fetching and previewing remain separate public calls, so your backend can retain and review the typed candidate data. `optim_apply_stripe_prices` never fetches recommendations: it updates Stripe from the approved candidates and, only after Stripe confirms success, records the actual currency-level amount for each included country in FairX. If Stripe fails, no history rows are sent.
+
+`optim_stripe_create_checkout_session` also takes a caller-held `PriceRecommendation`; retrieve it separately before creating the Stripe session. This can be automated by the caller and does not require a human approval step.
+
 #### With explicit policy and strategy
 
 ```python
