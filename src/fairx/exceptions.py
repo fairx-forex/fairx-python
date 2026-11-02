@@ -125,6 +125,14 @@ class StripeUnitAmountMissingError(StripeInputError):
         )
 
 
+class StripeSameCountryError(StripeInputError):
+    """Raised when Checkout source and transaction countries match."""
+
+    def __init__(self) -> None:
+        """Initialize the exception with a preconfigured message."""
+        super().__init__('transaction_country must differ from source_country')
+
+
 class OptimError(FairXError):
     """Base class for Optim API exceptions"""
 

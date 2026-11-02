@@ -234,6 +234,18 @@ def submit_checkout_session(
     return stripe_client.v1.checkout.sessions.create(payload)
 
 
+def _checkout_currencies(
+    source_country: str, transaction_country: str
+) -> tuple[str, str]:
+    """Resolve currencies for a cross-border checkout."""
+    if source_country.strip().upper() == transaction_country.strip().upper():
+        raise exceptions.StripeSameCountryError
+    return (
+        country_to_currency_code(source_country),
+        country_to_currency_code(transaction_country),
+    )
+
+
 def create_checkout_session(
     *,
     client: Client,
@@ -254,6 +266,10 @@ def create_checkout_session(
     if not (line_items := kwargs.get('line_items')):
         raise exceptions.StripeLineItemsMissingError
 
+    source_currency, transaction_currency = _checkout_currencies(
+        source_country, transaction_country
+    )
+
     updated_line_items: list[SessionCreateParamsLineItem] = []
 
     for line_item in line_items:
@@ -268,14 +284,16 @@ def create_checkout_session(
         if not (unit_amount := price_data.get('unit_amount')):
             raise exceptions.StripeUnitAmountMissingError
 
+        source_amount = parse_amount_from_stripe(unit_amount, source_currency)
+
         transaction_amount = client.convert(
             source_country,
             transaction_country,
-            unit_amount,
+            source_amount,
         ).raw_value
 
         price_data = price_data.copy()
-        price_data['currency'] = country_to_currency_code(transaction_country)
+        price_data['currency'] = transaction_currency
         price_data['unit_amount'] = format_amount_for_stripe(
             transaction_amount,
             price_data['currency'],
