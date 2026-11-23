@@ -231,6 +231,73 @@ Use the smallest converted amount from all countries in the group.
 
 ---
 
+## Using the Optim API
+
+Install the core SDK with `uv add fairx` and set `FAIRX_API_KEY` to a key with
+an active API billing entitlement. The API assigns a UUID to each product and
+each price observation. Keep those IDs for subsequent reads, updates, and
+deletes.
+
+```python
+from datetime import datetime, timezone
+
+from fairx import Client
+
+client = Client()
+product = client.optim_create_product('Annual membership', 'Subscriptions')
+observation = client.optim_create_historical_price(
+    product.product_id,
+    price=99.0,
+    country_code='GBR',
+    start_date=datetime.now(timezone.utc),
+    percent_assigned_variant=100,
+)
+client.optim_update_historical_price(
+    product.product_id,
+    observation.price_id,
+    impression_count=240,
+    sales_count=8,
+)
+```
+
+Prices are in the country's currency. Use a three-letter country code and a
+timezone-aware timestamp. The API defaults omitted counts to zero on creation.
+On update, pass only the fields you want to change.
+
+### Reading recommendations
+
+Once FairX has a recommendation for the product and country, retrieve it with
+`client.optim_get_recommendation(product.product_id, 'GBR')`. Its
+`price_recommendation` is the recommended amount, and
+`latest_historical_data_ts` identifies the latest historical data it uses.
+An unavailable recommendation raises `OptimRecommendationNotFoundError` from
+`fairx.exceptions`.
+
+### Listing products, observations, and recommendations
+
+`optim_list_products_page`, `optim_list_historical_prices_page`, and
+`optim_list_recommendations_page` return an `OptimPage`. Read the records from
+`result` and the page number, page size, row count, and total matching count
+from `result_info`. Pages start at 1 and accept up to 100 records.
+
+```python
+page = client.optim_list_products_page(
+    product_category='Subscriptions',
+    search='membership',
+    order_by='product_name',
+    order_by_direction='asc',
+)
+for entry in page.result:
+    print(entry.product_id, entry.product_name)
+```
+
+`optim_list_products` and `optim_list_historical_prices` return the records on
+one page. `optim_get_recommendations` fetches every matching page.
+Products and historical prices also have individual `optim_get_*`,
+`optim_update_*`, and `optim_delete_*` methods.
+See the [FairX API contract](https://api.fairx.forex/openapi.json) for the
+available filters and sort fields.
+
 ## Using with Stripe
 
 ### Installation
