@@ -16,6 +16,7 @@ from fairx.models import (
     CheckoutItem,
     CountryAmount,
     HistoricalPricePoint,
+    OptimPage,
     OptimProduct,
     PriceRecommendation,
     StripeCurrencyOptionCandidate,
@@ -112,6 +113,21 @@ def _validate_pagination(page: int, per_page: int) -> None:
         raise exceptions.OptimInvalidPaginationError(msg)
 
 
+def _page_params(
+    page: int,
+    per_page: int,
+    order_by: str | None,
+    order_by_direction: Literal['asc', 'desc'],
+) -> dict[str, str]:
+    _validate_pagination(page, per_page)
+    params = {'page': str(page), 'per_page': str(per_page)}
+    if order_by is not None:
+        params['order_by'] = order_by
+    if order_by is not None or order_by_direction != 'desc':
+        params['order_by_direction'] = order_by_direction
+    return params
+
+
 def _validate_price(value: float) -> None:
     if isinstance(value, bool) or not isfinite(value) or value < 0:
         msg = f'price must be greater than or equal to 0; got {value}'
@@ -182,6 +198,34 @@ def create_product(
         _raise_for_http_error(error, path)
 
 
+def list_products_page(  # noqa: PLR0913
+    client: Client,
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    product_category: str | None = None,
+    search: str | None = None,
+    order_by: Literal[
+        'product_name', 'product_category', 'created_at', 'updated_at'
+    ]
+    | None = None,
+    order_by_direction: Literal['asc', 'desc'] = 'desc',
+) -> OptimPage[OptimProduct]:
+    """Fetch one page of products with its pagination metadata."""
+    path = '/v1/optim/products'
+    params = _page_params(page, per_page, order_by, order_by_direction)
+    if product_category is not None:
+        params.update(_product_fields(None, product_category))
+    if search is not None:
+        params['search'] = search
+    response = client.http_client.get(path, params=params)
+    try:
+        response.raise_for_status()
+        return OptimPage[OptimProduct].model_validate(response.json())
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
 def list_products(  # noqa: PLR0913
     client: Client,
     *,
@@ -195,29 +239,16 @@ def list_products(  # noqa: PLR0913
     | None = None,
     order_by_direction: Literal['asc', 'desc'] = 'desc',
 ) -> list[OptimProduct]:
-    """List Optim products with optional filters and ordering."""
-    _validate_pagination(page, per_page)
-    path = '/v1/optim/products'
-    params: dict[str, str] = {
-        'page': str(page),
-        'per_page': str(per_page),
-    }
-    if product_category is not None:
-        params.update(_product_fields(None, product_category))
-    if search is not None:
-        params['search'] = search
-    if order_by is not None:
-        params['order_by'] = order_by
-        params['order_by_direction'] = order_by_direction
-    response = client.http_client.get(path, params=params)
-    try:
-        response.raise_for_status()
-        return [
-            OptimProduct.model_validate(row)
-            for row in response.json()['result']
-        ]
-    except HTTPError as error:
-        _raise_for_http_error(error, path)
+    """Return the products on the requested page."""
+    return list_products_page(
+        client,
+        page=page,
+        per_page=per_page,
+        product_category=product_category,
+        search=search,
+        order_by=order_by,
+        order_by_direction=order_by_direction,
+    ).result
 
 
 def get_product(client: Client, product_id: str) -> OptimProduct:
@@ -298,6 +329,29 @@ def create_historical_price(  # noqa: PLR0913
         _raise_for_http_error(error, path)
 
 
+def list_historical_prices_page(  # noqa: PLR0913
+    client: Client,
+    product_id: str,
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    country_code: str | None = None,
+    order_by: Literal['start_date', 'updated_at', 'price'] | None = None,
+    order_by_direction: Literal['asc', 'desc'] = 'desc',
+) -> OptimPage[HistoricalPricePoint]:
+    """Fetch one page of historical prices with its pagination metadata."""
+    path = f'{_product_path(product_id)}/historical-prices'
+    params = _page_params(page, per_page, order_by, order_by_direction)
+    if country_code is not None:
+        params['country_code'] = _country_code(country_code)
+    response = client.http_client.get(path, params=params)
+    try:
+        response.raise_for_status()
+        return OptimPage[HistoricalPricePoint].model_validate(response.json())
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
 def list_historical_prices(  # noqa: PLR0913
     client: Client,
     product_id: str,
@@ -308,27 +362,16 @@ def list_historical_prices(  # noqa: PLR0913
     order_by: Literal['start_date', 'updated_at', 'price'] | None = None,
     order_by_direction: Literal['asc', 'desc'] = 'desc',
 ) -> list[HistoricalPricePoint]:
-    """List historical price records for an Optim product."""
-    _validate_pagination(page, per_page)
-    path = f'{_product_path(product_id)}/historical-prices'
-    params: dict[str, str] = {
-        'page': str(page),
-        'per_page': str(per_page),
-    }
-    if country_code is not None:
-        params['country_code'] = _country_code(country_code)
-    if order_by is not None:
-        params['order_by'] = order_by
-        params['order_by_direction'] = order_by_direction
-    response = client.http_client.get(path, params=params)
-    try:
-        response.raise_for_status()
-        return [
-            HistoricalPricePoint.model_validate(row)
-            for row in response.json()['result']
-        ]
-    except HTTPError as error:
-        _raise_for_http_error(error, path)
+    """Return the historical prices on the requested page."""
+    return list_historical_prices_page(
+        client,
+        product_id,
+        page=page,
+        per_page=per_page,
+        country_code=country_code,
+        order_by=order_by,
+        order_by_direction=order_by_direction,
+    ).result
 
 
 def get_historical_price(
@@ -401,6 +444,30 @@ def delete_historical_price(
         _raise_for_http_error(error, path)
 
 
+def list_recommendations_page(  # noqa: PLR0913
+    client: Client,
+    product_id: str,
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    country_code: str | None = None,
+    order_by: Literal['updated_at', 'country_code', 'price_recommendation']
+    | None = None,
+    order_by_direction: Literal['asc', 'desc'] = 'desc',
+) -> OptimPage[PriceRecommendation]:
+    """Fetch one page of recommendations with its pagination metadata."""
+    path = f'{_product_path(product_id)}/recommendations'
+    params = _page_params(page, per_page, order_by, order_by_direction)
+    if country_code is not None:
+        params['country_code'] = _country_code(country_code)
+    response = client.http_client.get(path, params=params)
+    try:
+        response.raise_for_status()
+        return OptimPage[PriceRecommendation].model_validate(response.json())
+    except HTTPError as error:
+        _raise_for_http_error(error, path)
+
+
 def get_recommendations(
     client: Client,
     product_id: str,
@@ -410,46 +477,30 @@ def get_recommendations(
     | None = None,
     order_by_direction: Literal['asc', 'desc'] = 'desc',
 ) -> list[PriceRecommendation]:
-    """List all FairX recommendations matching the optional country filter."""
-    path = f'{_product_path(product_id)}/recommendations'
-    params: dict[str, str] = {
-        'page': '1',
-        'per_page': str(OPTIM_MAX_PER_PAGE),
-    }
-    if country_code is not None:
-        params['country_code'] = _country_code(country_code)
-    if order_by is not None:
-        params['order_by'] = order_by
-        params['order_by_direction'] = order_by_direction
-
+    """Fetch every page matching the recommendation filters."""
     recommendations = []
     page = 1
-    total_count: int | None = None
-    while total_count is None or len(recommendations) < total_count:
-        params['page'] = str(page)
-        response = client.http_client.get(path, params=params)
-        try:
-            response.raise_for_status()
-            payload = response.json()
-        except HTTPError as error:
-            _raise_for_http_error(error, path)
-
-        page_recommendations = [
-            PriceRecommendation.model_validate(row)
-            for row in payload['result']
-        ]
-        if total_count is None:
-            total_count = payload['result_info']['total_count']
-        if not page_recommendations and len(recommendations) < total_count:
-            msg = (
-                'FairX returned no recommendations before total_count '
-                'was reached'
-            )
+    while True:
+        batch = list_recommendations_page(
+            client,
+            product_id,
+            page=page,
+            per_page=OPTIM_MAX_PER_PAGE,
+            country_code=country_code,
+            order_by=order_by,
+            order_by_direction=order_by_direction,
+        )
+        info = batch.result_info
+        if info.page != page or info.count != len(batch.result):
+            msg = 'FairX returned inconsistent recommendation page metadata'
             raise exceptions.OptimError(msg)
-        recommendations.extend(page_recommendations)
+        recommendations.extend(batch.result)
+        if len(recommendations) >= info.total_count:
+            return recommendations
+        if not batch.result:
+            msg = 'FairX returned an empty page before total_count was reached'
+            raise exceptions.OptimError(msg)
         page += 1
-
-    return recommendations
 
 
 def get_recommendation(

@@ -8,8 +8,10 @@ from tests.optim_test_fixtures import (
     BASE,
     HISTORICAL_PRICE_DATA,
     PRICE_ID,
+    PRODUCT_DATA,
     PRODUCT_ID,
     RECOMMENDATION_DEU,
+    optim_page,
 )
 
 
@@ -63,3 +65,59 @@ def test_country_codes_are_canonical_on_the_wire(
     client.optim_update_historical_price(
         PRODUCT_ID, PRICE_ID, country_code='usa'
     )
+
+
+def test_each_collection_exposes_page_metadata_and_independent_sort(
+    client: Client, niquests_mock: niquests_mock.MockRouter
+) -> None:
+    products = f'{BASE}/v1/optim/products'
+    product = f'{products}/{PRODUCT_ID}'
+    query = '?page=2&per_page=1&order_by_direction=asc'
+    niquests_mock.get(f'{products}{query}&search=Plan').respond(
+        json=optim_page([PRODUCT_DATA], page=2, per_page=1, total=7)
+    )
+    for path, row in (
+        ('historical-prices', HISTORICAL_PRICE_DATA),
+        ('recommendations', RECOMMENDATION_DEU),
+    ):
+        niquests_mock.get(f'{product}/{path}{query}&country_code=DEU').respond(
+            json=optim_page([row], page=2, per_page=1, total=7)
+        )
+    products_page = client.optim_list_products_page(
+        page=2, per_page=1, search='Plan', order_by_direction='asc'
+    )
+    history_page = client.optim_list_historical_prices_page(
+        PRODUCT_ID,
+        page=2,
+        per_page=1,
+        country_code='deu',
+        order_by_direction='asc',
+    )
+    recommendations_page = client.optim_list_recommendations_page(
+        PRODUCT_ID,
+        page=2,
+        per_page=1,
+        country_code='deu',
+        order_by_direction='asc',
+    )
+    assert products_page.result[0].product_name == 'Pro Plan'
+    assert history_page.result[0].price_id == PRICE_ID
+    assert recommendations_page.result[0].country_code == 'DEU'
+    for batch in (products_page, history_page, recommendations_page):
+        assert batch.result_info.model_dump() == {
+            'page': 2,
+            'per_page': 1,
+            'count': 1,
+            'total_count': 7,
+        }
+
+
+def test_empty_recommendations_page_before_total_is_an_error(
+    client: Client, niquests_mock: niquests_mock.MockRouter
+) -> None:
+    url = f'{BASE}/v1/optim/products/{PRODUCT_ID}/recommendations'
+    niquests_mock.get(f'{url}?page=1&per_page=100').respond(
+        json=optim_page([], per_page=100, total=1)
+    )
+    with pytest.raises(exceptions.OptimError, match='empty page'):
+        client.optim_get_recommendations(PRODUCT_ID)

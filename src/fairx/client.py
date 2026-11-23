@@ -131,6 +131,10 @@ class Client:
 
             raise
 
+    optim_list_products_page = optim.list_products_page
+    optim_list_historical_prices_page = optim.list_historical_prices_page
+    optim_list_recommendations_page = optim.list_recommendations_page
+
     def optim_create_product(
         self,
         product_name: str,

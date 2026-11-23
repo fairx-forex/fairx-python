@@ -51,6 +51,25 @@ RECOMMENDATION_USA: dict = {
 }
 
 
+def optim_page(
+    rows: list[dict],
+    *,
+    page: int = 1,
+    per_page: int = 20,
+    total: int | None = None,
+) -> dict:
+    return {
+        'success': True,
+        'result': rows,
+        'result_info': {
+            'page': page,
+            'per_page': per_page,
+            'count': len(rows),
+            'total_count': len(rows) if total is None else total,
+        },
+    }
+
+
 @pytest.fixture
 def mock_optim_api(
     niquests_mock: niquests_mock.MockRouter,
@@ -67,7 +86,7 @@ def mock_optim_api(
         json={'result': PRODUCT_DATA}, status_code=200
     )
     niquests_mock.get(f'{products_url}?page=1&per_page=20').respond(
-        json={'result': [PRODUCT_DATA]}, status_code=200
+        json=optim_page([PRODUCT_DATA]), status_code=200
     )
     niquests_mock.get(product_url).respond(
         json={'result': PRODUCT_DATA}, status_code=200
@@ -82,13 +101,19 @@ def mock_optim_api(
         json={'result': HISTORICAL_PRICE_DATA}, status_code=200
     )
     niquests_mock.get(f'{hist_url}?page=1&per_page=20').respond(
-        json={'result': [HISTORICAL_PRICE_DATA]}, status_code=200
+        json=optim_page([HISTORICAL_PRICE_DATA]), status_code=200
     )
     for country_code in ('DEU', 'FRA', 'USA'):
         niquests_mock.get(
-            f'{hist_url}?page=1&per_page=100&country_code={country_code}'
-            '&order_by=start_date&order_by_direction=desc'
-        ).respond(json={'result': []}, status_code=200)
+            hist_url,
+            params={
+                'page': '1',
+                'per_page': '100',
+                'country_code': country_code,
+                'order_by': 'start_date',
+                'order_by_direction': 'desc',
+            },
+        ).respond(json=optim_page([], per_page=100), status_code=200)
     niquests_mock.get(hist_item_url).respond(
         json={'result': HISTORICAL_PRICE_DATA}, status_code=200
     )
@@ -100,6 +125,7 @@ def mock_optim_api(
 
     niquests_mock.get(f'{recs_url}?page=1&per_page=100').respond(
         json={
+            'success': True,
             'result': [RECOMMENDATION_DEU, RECOMMENDATION_USA],
             'result_info': {
                 'count': 2,
@@ -114,6 +140,7 @@ def mock_optim_api(
         f'{recs_url}?page=1&per_page=100&country_code=DEU'
     ).respond(
         json={
+            'success': True,
             'result': [RECOMMENDATION_DEU],
             'result_info': {
                 'count': 1,

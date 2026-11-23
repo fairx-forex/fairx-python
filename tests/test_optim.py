@@ -507,6 +507,7 @@ class TestOptimRecommendations:
             f'{recommendations_url}?page=1&per_page=100'
         ).respond(
             json={
+                'success': True,
                 'result': recommendation_data[:100],
                 'result_info': {
                     'count': 100,
@@ -521,6 +522,7 @@ class TestOptimRecommendations:
             f'{recommendations_url}?page=2&per_page=100'
         ).respond(
             json={
+                'success': True,
                 'result': recommendation_data[100:],
                 'result_info': {
                     'count': 1,

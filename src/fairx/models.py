@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from datetime import datetime
 from types import MappingProxyType
-from typing import Literal
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
@@ -50,6 +50,26 @@ class ConvertErrorResponse(BaseModel):
 
     success: Literal[False]
     error: str
+
+
+_Row = TypeVar('_Row')
+
+
+class OptimListResultInfo(BaseModel):
+    """Pagination metadata returned by the Optim API."""
+
+    count: int = Field(ge=0)
+    page: int = Field(ge=1)
+    per_page: int = Field(ge=1, le=100)
+    total_count: int = Field(ge=0)
+
+
+class OptimPage(BaseModel, Generic[_Row]):
+    """One page of typed Optim records and its pagination metadata."""
+
+    success: Literal[True]
+    result: list[_Row]
+    result_info: OptimListResultInfo
 
 
 class OptimProduct(BaseModel):
