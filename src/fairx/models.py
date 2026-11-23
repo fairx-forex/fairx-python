@@ -1,10 +1,17 @@
 """Models defining the shape of data"""
 
+from collections.abc import Mapping
 from datetime import datetime
+from types import MappingProxyType
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
+
+from fairx.country_data import alpha3_country_code
+
+# Stripe allows at most 100 line items in payment mode.
+CHECKOUT_MAX_LINE_ITEMS = 100
 
 CurrencyResolutionStrategy = Literal[
     'highest',
@@ -98,3 +105,50 @@ class StripeCurrencyOptionCandidate(BaseModel):
 
 
 StripeCurrencyOptionPreview = StripeCurrencyOptionCandidate
+
+
+class CheckoutItem(BaseModel):
+    """One cart entry for an Optim-priced Stripe Checkout Session."""
+
+    model_config = ConfigDict(frozen=True)
+
+    stripe_product_id: str = Field(min_length=1)
+    fairx_product_id: str = Field(min_length=1)
+    quantity: int = Field(default=1, ge=1)
+
+
+class ProductMapping(BaseModel):
+    """A merchant's Stripe product ID to FairX product ID mapping."""
+
+    model_config = ConfigDict(frozen=True)
+
+    stripe_to_fairx: Mapping[str, str]
+
+    @field_validator('stripe_to_fairx')
+    @classmethod
+    def _validate_ids(cls, value: Mapping[str, str]) -> Mapping[str, str]:
+        if not all(
+            stripe_id and fairx_id for stripe_id, fairx_id in value.items()
+        ):
+            msg = 'Product IDs must be non-empty'
+            raise ValueError(msg)
+        return MappingProxyType(dict(value))
+
+
+class CheckoutCart(BaseModel):
+    """A validated cart that FairX can price for one country."""
+
+    model_config = ConfigDict(frozen=True)
+
+    country_code: str
+    items: tuple[CheckoutItem, ...] = Field(
+        min_length=1, max_length=CHECKOUT_MAX_LINE_ITEMS
+    )
+
+    @field_validator('country_code')
+    @classmethod
+    def _normalize_country_code(cls, value: str) -> str:
+        if (alpha3 := alpha3_country_code(value)) is None:
+            msg = f'Unknown country code: {value!r}'
+            raise ValueError(msg)
+        return alpha3

@@ -28,6 +28,17 @@ def countries_for_currency(currency_code: str) -> list[str]:
     ]
 
 
+def alpha3_country_code(country_code: str) -> str | None:
+    """Return the alpha-3 code for an alpha-2 or alpha-3 input, else None."""
+    code = country_code.strip().upper()
+    if code in COUNTRY_DATA:
+        return code
+    for alpha3, data in COUNTRY_DATA.items():
+        if data['locale'].rsplit('-', 1)[-1] == code:
+            return alpha3
+    return None
+
+
 COUNTRY_DATA: dict[str, _CountryData] = {
     'ABW': {'locale': 'nl-AW', 'currency': 'AWG', 'population': 107204},
     'AFG': {'locale': 'fa-AF', 'currency': 'AFN', 'population': 42647492},

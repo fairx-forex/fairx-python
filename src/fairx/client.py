@@ -12,6 +12,7 @@ from niquests import Session as NiquestsSession
 from fairx import exceptions, optim
 from fairx.config import Settings
 from fairx.models import (
+    CheckoutCart,
     ConvertErrorResponse,
     ConvertResponse,
     CurrencyResolutionStrategy,
@@ -360,15 +361,13 @@ class Client:
 
         def optim_stripe_create_checkout_session(
             self,
-            recommendation: PriceRecommendation,
-            transaction_country: str,
+            cart: CheckoutCart,
             **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
         ) -> stripe.checkout.Session:
-            """Create a FairX-priced Stripe checkout session."""
+            """Create a Stripe checkout session priced by FairX."""
             return optim.stripe_create_checkout_session(
                 client=self,
-                recommendation=recommendation,
-                transaction_country=transaction_country,
+                cart=cart,
                 **kwargs,
             )
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
@@ -10,6 +11,8 @@ from niquests import HTTPError
 
 from fairx import exceptions
 from fairx.models import (
+    CheckoutCart,
+    CheckoutItem,
     CountryAmount,
     HistoricalPricePoint,
     OptimProduct,
@@ -462,6 +465,7 @@ if TYPE_CHECKING:
     import stripe
 
     from fairx.client import Client
+    from fairx.models import ProductMapping
     from fairx.stripe import CheckoutCreateParams
 
     if sys.version_info >= (3, 11):
@@ -488,11 +492,10 @@ class PricingProvider(Protocol):
 
     def checkout(
         self,
-        recommendation: PriceRecommendation,
-        region_code: str,
+        priced_items: list[tuple[CheckoutItem, PriceRecommendation]],
         options: dict[str, Any],
     ) -> object:
-        """Create a provider checkout using the recommendation."""
+        """Create a provider checkout priced by the recommendations."""
 
 
 class StripeOptimAdapter:
@@ -527,52 +530,35 @@ class StripeOptimAdapter:
 
     def checkout(
         self,
-        recommendation: PriceRecommendation,
-        region_code: str,
+        priced_items: list[tuple[CheckoutItem, PriceRecommendation]],
         options: dict[str, Any],
     ) -> stripe.checkout.Session:
-        """Create a Stripe checkout session with a FairX-derived price."""
+        """Create a Stripe checkout session priced by FairX."""
         from fairx.stripe import (  # noqa: PLC0415
             country_to_currency_code,
             format_amount_for_stripe,
         )
 
-        stripe_client = self._stripe_client
+        line_items = []
+        for item, recommendation in priced_items:
+            currency = country_to_currency_code(recommendation.country_code)
+            unit_amount = format_amount_for_stripe(
+                recommendation.price_recommendation, currency
+            )
+            line_items.append(
+                {
+                    'price_data': {
+                        'product': item.stripe_product_id,
+                        'currency': currency,
+                        'unit_amount': unit_amount,
+                    },
+                    'quantity': item.quantity,
+                }
+            )
 
-        if not (line_items := options.get('line_items')):
-            raise exceptions.StripeLineItemsMissingError
-
-        for line_item in line_items:
-            if 'price' in line_item:
-                raise exceptions.StripePriceTypeIncludedError
-            if not (price_data := line_item.get('price_data')):
-                raise exceptions.StripePriceDataMissingError
-            if 'currency' in price_data:
-                raise exceptions.StripeCurrencyIncludedError
-            if 'unit_amount_decimal' in price_data:
-                raise exceptions.StripeUnitAmountDecimalIncludedError
-            # FairX supplies unit_amount from the recommendation.
-            if 'unit_amount' in price_data:
-                raise exceptions.StripeUnitAmountIncludedError
-
-        currency = country_to_currency_code(region_code)
-        unit_amount = format_amount_for_stripe(
-            recommendation.price_recommendation, currency
+        return self._stripe_client.checkout.sessions.create(
+            {**options, 'line_items': line_items}
         )
-        checkout_options = dict(options)
-        checkout_options['line_items'] = [
-            {
-                **line_item,
-                'price_data': {
-                    **line_item['price_data'],
-                    'currency': currency,
-                    'unit_amount': unit_amount,
-                },
-            }
-            for line_item in line_items
-        ]
-
-        return stripe_client.checkout.sessions.create(checkout_options)
 
 
 def _resolve_recommendations_for_stripe(
@@ -768,32 +754,74 @@ def _find_recent_matching_historical_price(
         page += 1
 
 
+def build_checkout_cart(
+    country_code: str,
+    stripe_product_ids: Sequence[str],
+    mapping: ProductMapping,
+) -> CheckoutCart:
+    """Build a validated cart; repeated Stripe product IDs add quantity."""
+    if isinstance(stripe_product_ids, str):
+        msg = 'stripe_product_ids must be a list of IDs, not a string'
+        raise exceptions.OptimInvalidCheckoutError(msg)
+    quantities = Counter(stripe_product_ids)
+    if unmapped := [
+        stripe_id
+        for stripe_id in quantities
+        if stripe_id not in mapping.stripe_to_fairx
+    ]:
+        msg = f'No FairX product mapped for Stripe products: {unmapped}'
+        raise exceptions.OptimInvalidCheckoutError(msg)
+    return CheckoutCart(
+        country_code=country_code,
+        items=tuple(
+            CheckoutItem(
+                stripe_product_id=stripe_id,
+                fairx_product_id=mapping.stripe_to_fairx[stripe_id],
+                quantity=quantity,
+            )
+            for stripe_id, quantity in quantities.items()
+        ),
+    )
+
+
 def stripe_create_checkout_session(
     client: Client,
-    recommendation: PriceRecommendation,
-    transaction_country: str,
+    cart: CheckoutCart,
     **kwargs: Unpack[CheckoutCreateParams],
 ) -> stripe.checkout.Session:
-    """Create a Stripe checkout session using a country recommendation."""
-    line_items = kwargs.get('line_items')
-    if not line_items:
-        raise exceptions.StripeLineItemsMissingError
-    for item in line_items:
-        if 'price' in item:
-            raise exceptions.StripePriceTypeIncludedError
-        if not (price_data := item.get('price_data')):
-            raise exceptions.StripePriceDataMissingError
-        if 'currency' in price_data:
-            raise exceptions.StripeCurrencyIncludedError
-        if 'unit_amount_decimal' in price_data:
-            raise exceptions.StripeUnitAmountDecimalIncludedError
-        if 'unit_amount' in price_data:
-            raise exceptions.StripeUnitAmountIncludedError
+    """Create a one-time Stripe checkout session priced by FairX."""
+    if 'line_items' in kwargs:
+        msg = 'Do not pass line_items; FairX builds them from the cart'
+        raise exceptions.OptimInvalidCheckoutError(msg)
+    if kwargs.get('mode') != 'payment':
+        msg = "Optim checkout supports mode='payment' only"
+        raise exceptions.OptimInvalidCheckoutError(msg)
 
-    return StripeOptimAdapter(client.settings.stripe_api_key).checkout(
-        recommendation,
-        transaction_country,
-        options=dict(kwargs),
+    adapter = StripeOptimAdapter(client.settings.stripe_api_key)
+
+    country = cart.country_code
+    recommendations: dict[str, PriceRecommendation] = {}
+    for item in cart.items:
+        product_id = item.fairx_product_id
+        if product_id in recommendations:
+            continue
+        try:
+            recommendations[product_id] = client.optim_get_recommendation(
+                product_id, country
+            )
+        except exceptions.OptimRecommendationNotFoundError as error:
+            msg = (
+                f'No FairX recommendation for product {product_id}'
+                f' in country {country}'
+            )
+            raise exceptions.OptimRecommendationNotFoundError(msg) from error
+
+    return adapter.checkout(
+        [
+            (item, recommendations[item.fairx_product_id])
+            for item in cart.items
+        ],
+        dict(kwargs),
     )
 
 

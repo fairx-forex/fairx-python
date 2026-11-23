@@ -11,12 +11,21 @@ import niquests_mock as niquests_mock_module
 import pytest
 import stripe
 
-from fairx import Client, exceptions, optim
-from fairx.country_data import COUNTRY_DATA, countries_for_currency
+from pydantic import ValidationError
+
+from fairx import Client, build_checkout_cart, exceptions, optim
+from fairx.country_data import (
+    COUNTRY_DATA,
+    alpha3_country_code,
+    countries_for_currency,
+)
 from fairx.models import (
+    CheckoutCart,
+    CheckoutItem,
     HistoricalPricePoint,
     OptimProduct,
     PriceRecommendation,
+    ProductMapping,
     StripeCurrencyOptionCandidate,
 )
 from fairx.stripe import format_amount_for_stripe, parse_amount_from_stripe
@@ -62,6 +71,19 @@ class TestCountriesForCurrency:
 
     def test_unknown_currency_returns_empty_list(self) -> None:
         assert countries_for_currency('XYZ') == []
+
+
+class TestAlpha3CountryCode:
+    def test_alpha3_is_returned_normalized(self) -> None:
+        assert alpha3_country_code('deu') == 'DEU'
+
+    def test_alpha2_is_converted(self) -> None:
+        assert alpha3_country_code('us') == 'USA'
+        assert alpha3_country_code(' DE ') == 'DEU'
+
+    def test_unknown_code_returns_none(self) -> None:
+        assert alpha3_country_code('ZZ') is None
+        assert alpha3_country_code('ZZZ') is None
 
 
 class TestParseAmountFromStripe:
@@ -1216,136 +1238,217 @@ class TestOptimApplyStripePrices:
 
 
 class TestOptimStripeCheckout:
-    BASE_LINE_ITEMS = [
-        {'price_data': {'product': 'prod_test', 'unit_amount': 100}}
-    ]
-    RECOMMENDATION = PriceRecommendation.model_validate(RECOMMENDATION_DEU)
+    OTHER_PRODUCT_ID = '7f3a1234-0000-4000-a000-000000000009'
+    PRICES = {PRODUCT_ID: 25.0, OTHER_PRODUCT_ID: 10.0}
+    ITEM = CheckoutItem(
+        stripe_product_id='prod_test',
+        fairx_product_id=PRODUCT_ID,
+    )
+    CART = CheckoutCart(country_code='DEU', items=[ITEM])
 
-    def test_raises_when_line_items_missing(self, client: Client) -> None:
-        with pytest.raises(exceptions.StripeLineItemsMissingError):
-            client.optim_stripe_create_checkout_session(
-                self.RECOMMENDATION, 'DEU', mode='payment'
+    @pytest.fixture
+    def fetches(
+        self, client: Client, monkeypatch: pytest.MonkeyPatch
+    ) -> list[tuple[str, str]]:
+        """Replace FairX recommendation reads and record each request."""
+        calls: list[tuple[str, str]] = []
+
+        def get_recommendation(
+            product_id: str, country_code: str
+        ) -> PriceRecommendation:
+            calls.append((product_id, country_code))
+            if product_id not in self.PRICES:
+                raise exceptions.OptimRecommendationNotFoundError
+            return PriceRecommendation.model_validate(
+                {
+                    **RECOMMENDATION_DEU,
+                    'product_id': product_id,
+                    'country_code': country_code,
+                    'price_recommendation': self.PRICES[product_id],
+                }
             )
 
-    def test_raises_when_price_id_included(
-        self,
-        client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
-    ) -> None:
-        with pytest.raises(exceptions.StripePriceTypeIncludedError):
-            client.optim_stripe_create_checkout_session(
-                self.RECOMMENDATION,
-                'DEU',
-                line_items=[{'price': 'price_test', 'quantity': 1}],
-            )
+        monkeypatch.setattr(
+            client, 'optim_get_recommendation', get_recommendation
+        )
+        return calls
 
-    def test_raises_when_price_data_missing(
-        self,
-        client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
-    ) -> None:
-        with pytest.raises(exceptions.StripePriceDataMissingError):
-            client.optim_stripe_create_checkout_session(
-                self.RECOMMENDATION,
-                'DEU',
-                line_items=[{'quantity': 1}],
-            )
-
-    def test_raises_when_currency_included(
-        self,
-        client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
-    ) -> None:
-        with pytest.raises(exceptions.StripeCurrencyIncludedError):
-            client.optim_stripe_create_checkout_session(
-                self.RECOMMENDATION,
-                'DEU',
-                line_items=[
-                    {'price_data': {'product': 'p', 'currency': 'eur'}}
-                ],
-            )
-
-    def test_raises_when_unit_amount_decimal_included(
-        self,
-        client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
-    ) -> None:
-        with pytest.raises(exceptions.StripeUnitAmountDecimalIncludedError):
-            client.optim_stripe_create_checkout_session(
-                self.RECOMMENDATION,
-                'DEU',
-                line_items=[
-                    {
-                        'price_data': {
-                            'product': 'p',
-                            'unit_amount_decimal': '25.00',
-                        }
-                    }
-                ],
-            )
-
-    def test_raises_when_unit_amount_included(
-        self,
-        client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
-    ) -> None:
-        """unit_amount is forbidden; the approved recommendation provides it."""
-        with pytest.raises(exceptions.StripeUnitAmountIncludedError):
-            client.optim_stripe_create_checkout_session(
-                self.RECOMMENDATION,
-                'DEU',
-                line_items=[
-                    {'price_data': {'product': 'p', 'unit_amount': 2500}}
-                ],
-            )
-
-    def test_sets_currency_and_unit_amount_from_recommendation(
+    def test_prices_line_item_from_fairx_recommendation(
         self,
         client: Client,
         mock_optim_api: niquests_mock_module.MockRouter,
         capture_stripe_checkout_create_calls: list,
     ) -> None:
         client.optim_stripe_create_checkout_session(
-            self.RECOMMENDATION,
-            'DEU',
-            line_items=[{'price_data': {'product': 'prod_test'}}],
+            CheckoutCart(
+                country_code='DEU',
+                items=[
+                    CheckoutItem(
+                        stripe_product_id='prod_test',
+                        fairx_product_id=PRODUCT_ID,
+                        quantity=2,
+                    )
+                ],
+            ),
             mode='payment',
         )
         assert len(capture_stripe_checkout_create_calls) == 1
-        line_item = capture_stripe_checkout_create_calls[0]['line_items'][0]
-        assert line_item['price_data']['currency'] == 'eur'
+        payload = capture_stripe_checkout_create_calls[0]
+        assert set(payload) == {'line_items', 'mode'}
         # DEU recommendation is €25.00 → 2500 cents
-        assert line_item['price_data']['unit_amount'] == 2500
+        assert payload['line_items'] == [
+            {
+                'price_data': {
+                    'product': 'prod_test',
+                    'currency': 'eur',
+                    'unit_amount': 2500,
+                },
+                'quantity': 2,
+            }
+        ]
 
-    def test_checkout_does_not_mutate_input_options(
+    def test_accepts_alpha2_country_code(
         self,
         client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
+        fetches: list[tuple[str, str]],
         capture_stripe_checkout_create_calls: list,
     ) -> None:
-        line_items = [{'price_data': {'product': 'prod_test'}}]
-        metadata = {'order_id': 'order_test'}
-
         client.optim_stripe_create_checkout_session(
-            self.RECOMMENDATION,
-            'DEU',
-            line_items=line_items,
-            metadata=metadata,
+            CheckoutCart(country_code='de', items=[self.ITEM]),
             mode='payment',
         )
+        assert fetches == [(PRODUCT_ID, 'DEU')]
 
-        assert line_items == [{'price_data': {'product': 'prod_test'}}]
-        assert metadata == {'order_id': 'order_test'}
-
-    def test_checkout_options_can_be_reused_after_stripe_failure(
+    def test_prices_each_item_and_reads_each_product_once(
         self,
         client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
+        fetches: list[tuple[str, str]],
+        capture_stripe_checkout_create_calls: list,
+    ) -> None:
+        client.optim_stripe_create_checkout_session(
+            CheckoutCart(
+                country_code='DEU',
+                items=[
+                    self.ITEM,
+                    CheckoutItem(
+                        stripe_product_id='prod_other',
+                        fairx_product_id=self.OTHER_PRODUCT_ID,
+                        quantity=3,
+                    ),
+                    CheckoutItem(
+                        stripe_product_id='prod_again',
+                        fairx_product_id=PRODUCT_ID,
+                    ),
+                ],
+            ),
+            mode='payment',
+        )
+        assert fetches == [
+            (PRODUCT_ID, 'DEU'),
+            (self.OTHER_PRODUCT_ID, 'DEU'),
+        ]
+        line_items = capture_stripe_checkout_create_calls[0]['line_items']
+        assert [
+            (
+                line_item['price_data']['product'],
+                line_item['price_data']['unit_amount'],
+                line_item['quantity'],
+            )
+            for line_item in line_items
+        ] == [
+            ('prod_test', 2500, 1),
+            ('prod_other', 1000, 3),
+            ('prod_again', 2500, 1),
+        ]
+
+    def test_missing_recommendation_creates_no_session(
+        self,
+        client: Client,
+        fetches: list[tuple[str, str]],
+        capture_stripe_checkout_create_calls: list,
+    ) -> None:
+        missing_product_id = '7f3a1234-0000-4000-a000-0000000000ff'
+        with pytest.raises(
+            exceptions.OptimRecommendationNotFoundError,
+            match=f'{missing_product_id}.*DEU',
+        ):
+            client.optim_stripe_create_checkout_session(
+                CheckoutCart(
+                    country_code='DEU',
+                    items=[
+                        self.ITEM,
+                        CheckoutItem(
+                            stripe_product_id='prod_missing',
+                            fairx_product_id=missing_product_id,
+                        ),
+                    ],
+                ),
+                mode='payment',
+            )
+        assert capture_stripe_checkout_create_calls == []
+
+    @pytest.mark.parametrize(
+        'extra',
+        [
+            {'mode': 'subscription'},
+            {},
+            {'mode': 'payment', 'line_items': [{'price': 'price_x'}]},
+        ],
+    )
+    def test_invalid_stripe_params_are_rejected_before_any_request(
+        self,
+        client: Client,
+        fetches: list[tuple[str, str]],
+        capture_stripe_checkout_create_calls: list,
+        extra: dict[str, Any],
+    ) -> None:
+        with pytest.raises(exceptions.OptimInvalidCheckoutError):
+            client.optim_stripe_create_checkout_session(self.CART, **extra)
+        assert fetches == []
+        assert capture_stripe_checkout_create_calls == []
+
+    def test_missing_stripe_key_is_rejected_before_any_request(
+        self,
         monkeypatch: pytest.MonkeyPatch,
         capture_stripe_checkout_create_calls: list,
     ) -> None:
-        line_items = [{'price_data': {'product': 'prod_test'}}]
+        monkeypatch.setenv('FAIRX_API_KEY', 'test_key')
+        monkeypatch.delenv('STRIPE_API_KEY', raising=False)
+        no_stripe_client = Client()
+        calls: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            no_stripe_client,
+            'optim_get_recommendation',
+            lambda *args: calls.append(args),
+        )
+        with pytest.raises(exceptions.StripeMissingApiKeyError):
+            no_stripe_client.optim_stripe_create_checkout_session(
+                self.CART, mode='payment'
+            )
+        assert calls == []
 
+    def test_checkout_does_not_mutate_inputs(
+        self,
+        client: Client,
+        fetches: list[tuple[str, str]],
+        capture_stripe_checkout_create_calls: list,
+    ) -> None:
+        metadata = {'order_id': 'order_test'}
+
+        client.optim_stripe_create_checkout_session(
+            self.CART, metadata=metadata, mode='payment'
+        )
+
+        assert CheckoutCart(country_code='DEU', items=[self.ITEM]) == self.CART
+        assert metadata == {'order_id': 'order_test'}
+
+    def test_checkout_can_be_retried_after_stripe_failure(
+        self,
+        client: Client,
+        fetches: list[tuple[str, str]],
+        monkeypatch: pytest.MonkeyPatch,
+        capture_stripe_checkout_create_calls: list,
+    ) -> None:
         def raise_stripe_error(**_: object) -> None:
             msg = 'Stripe request failed'
             raise RuntimeError(msg)
@@ -1359,37 +1462,26 @@ class TestOptimStripeCheckout:
 
         with pytest.raises(RuntimeError, match='Stripe request failed'):
             client.optim_stripe_create_checkout_session(
-                self.RECOMMENDATION,
-                'DEU',
-                line_items=line_items,
-                mode='payment',
+                self.CART, mode='payment'
             )
 
-        assert line_items == [{'price_data': {'product': 'prod_test'}}]
         monkeypatch.setattr(
             stripe.checkout.Session,
             'create',
             original_create,
         )
 
-        client.optim_stripe_create_checkout_session(
-            self.RECOMMENDATION,
-            'DEU',
-            line_items=line_items,
-            mode='payment',
-        )
+        client.optim_stripe_create_checkout_session(self.CART, mode='payment')
         assert len(capture_stripe_checkout_create_calls) == 1
 
     def test_checkout_preserves_only_caller_metadata(
         self,
         client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
+        fetches: list[tuple[str, str]],
         capture_stripe_checkout_create_calls: list,
     ) -> None:
         client.optim_stripe_create_checkout_session(
-            self.RECOMMENDATION,
-            'DEU',
-            line_items=[{'price_data': {'product': 'prod_test'}}],
+            self.CART,
             metadata={'order_id': 'order_test'},
             mode='payment',
         )
@@ -1399,17 +1491,119 @@ class TestOptimStripeCheckout:
     def test_returns_created_checkout_session(
         self,
         client: Client,
-        mock_optim_api: niquests_mock_module.MockRouter,
+        fetches: list[tuple[str, str]],
         capture_stripe_checkout_create_calls: list,
     ) -> None:
         session = client.optim_stripe_create_checkout_session(
-            self.RECOMMENDATION,
-            'DEU',
-            line_items=[{'price_data': {'product': 'prod_test'}}],
-            mode='payment',
+            self.CART, mode='payment'
         )
         assert session['id'] == 'cs_test_123'
         assert len(capture_stripe_checkout_create_calls) == 1
+
+
+class TestCheckoutModels:
+    def test_item_rejects_invalid_values(self) -> None:
+        with pytest.raises(ValidationError):
+            CheckoutItem(
+                stripe_product_id='p', fairx_product_id='f', quantity=0
+            )
+        with pytest.raises(ValidationError):
+            CheckoutItem(stripe_product_id='', fairx_product_id='f')
+        with pytest.raises(ValidationError):
+            CheckoutItem(stripe_product_id='p', fairx_product_id='')
+
+    def test_cart_normalizes_country_code(self) -> None:
+        item = CheckoutItem(stripe_product_id='p', fairx_product_id='f')
+        assert CheckoutCart(country_code='de', items=[item]).country_code == (
+            'DEU'
+        )
+
+    def test_cart_rejects_unknown_country(self) -> None:
+        item = CheckoutItem(stripe_product_id='p', fairx_product_id='f')
+        with pytest.raises(ValidationError, match='Unknown country code'):
+            CheckoutCart(country_code='ZZ', items=[item])
+
+    def test_cart_rejects_empty_items(self) -> None:
+        with pytest.raises(ValidationError):
+            CheckoutCart(country_code='DEU', items=[])
+
+    def test_cart_enforces_stripe_line_item_limit(self) -> None:
+        def item(number: int) -> CheckoutItem:
+            return CheckoutItem(
+                stripe_product_id=f'prod_{number}', fairx_product_id='f'
+            )
+
+        CheckoutCart(country_code='DEU', items=[item(n) for n in range(100)])
+        with pytest.raises(ValidationError):
+            CheckoutCart(
+                country_code='DEU', items=[item(n) for n in range(101)]
+            )
+
+    def test_cart_is_immutable(self) -> None:
+        item = CheckoutItem(stripe_product_id='p', fairx_product_id='f')
+        cart = CheckoutCart(country_code='DEU', items=[item])
+        with pytest.raises(ValidationError):
+            cart.country_code = 'USA'
+        with pytest.raises(ValidationError):
+            item.quantity = 5
+
+    def test_mapping_rejects_empty_ids(self) -> None:
+        with pytest.raises(ValidationError):
+            ProductMapping(stripe_to_fairx={'': 'f'})
+        with pytest.raises(ValidationError):
+            ProductMapping(stripe_to_fairx={'p': ''})
+
+    def test_mapping_is_read_only(self) -> None:
+        source = {'prod_a': 'f1'}
+        mapping = ProductMapping(stripe_to_fairx=source)
+        source['prod_b'] = 'f2'
+        assert dict(mapping.stripe_to_fairx) == {'prod_a': 'f1'}
+        with pytest.raises(TypeError):
+            mapping.stripe_to_fairx['prod_b'] = 'f2'  # type: ignore[index]
+
+
+class TestBuildCheckoutCart:
+    MAPPING = ProductMapping(
+        stripe_to_fairx={'prod_a': 'fairx_a', 'prod_b': 'fairx_b'}
+    )
+
+    def test_repeated_ids_become_quantity_in_first_seen_order(self) -> None:
+        cart = build_checkout_cart(
+            'us', ['prod_b', 'prod_a', 'prod_b'], self.MAPPING
+        )
+        assert cart == CheckoutCart(
+            country_code='USA',
+            items=[
+                CheckoutItem(
+                    stripe_product_id='prod_b',
+                    fairx_product_id='fairx_b',
+                    quantity=2,
+                ),
+                CheckoutItem(
+                    stripe_product_id='prod_a', fairx_product_id='fairx_a'
+                ),
+            ],
+        )
+
+    def test_unmapped_product_is_rejected(self) -> None:
+        with pytest.raises(
+            exceptions.OptimInvalidCheckoutError, match='prod_missing'
+        ):
+            build_checkout_cart(
+                'DEU', ['prod_a', 'prod_missing'], self.MAPPING
+            )
+
+    def test_bare_string_is_rejected(self) -> None:
+        with pytest.raises(exceptions.OptimInvalidCheckoutError):
+            build_checkout_cart('DEU', 'prod_a', self.MAPPING)
+
+    def test_empty_list_is_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            build_checkout_cart('DEU', [], self.MAPPING)
+
+    def test_unknown_country_is_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            build_checkout_cart('ZZ', ['prod_a'], self.MAPPING)
 
 
 # ---------------------------------------------------------------------------

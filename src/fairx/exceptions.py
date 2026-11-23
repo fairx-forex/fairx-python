@@ -118,18 +118,6 @@ class StripeUnitAmountMissingError(StripeInputError):
         )
 
 
-class StripeUnitAmountIncludedError(StripeInputError):
-    """Raised when unit_amount is set on optim checkout; FairX provides it"""
-
-    def __init__(self) -> None:
-        """Initialize the exception with a preconfigured message."""
-        super().__init__(
-            'Do not specify price_data.unit_amount when using'
-            ' optim_stripe_create_checkout_session;'
-            ' FairX provides the optimal price from recommendations.'
-        )
-
-
 class OptimError(FairXError):
     """Base class for Optim API exceptions"""
 
@@ -156,6 +144,10 @@ class OptimInvalidPaginationError(OptimValidationError):
 
 class OptimInvalidTimestampError(OptimValidationError):
     """Exception raised for invalid Optim timestamp input"""
+
+
+class OptimInvalidCheckoutError(OptimValidationError):
+    """Exception raised for invalid Optim checkout input"""
 
 
 class OptimProductNotFoundError(OptimError):

@@ -292,7 +292,22 @@ client.optim_apply_stripe_prices(
 
 Fetching and previewing remain separate public calls, so your backend can retain and review the typed candidate data. `optim_apply_stripe_prices` never fetches recommendations: it updates Stripe from the approved candidates and, only after Stripe confirms success, records the actual currency-level amount for each included country in FairX. If Stripe fails, no history rows are sent.
 
-`optim_stripe_create_checkout_session` also takes a caller-held `PriceRecommendation`; retrieve it separately before creating the Stripe session. This can be automated by the caller and does not require a human approval step.
+`optim_stripe_create_checkout_session` creates a one-time Stripe Checkout Session priced by FairX for one customer country (two- or three-letter code). Keep your own Stripe-to-FairX product mapping, load it into a `ProductMapping` once, and turn the Stripe product IDs from the checkout request into a validated `CheckoutCart` with `build_checkout_cart`. Repeated IDs add quantity. FairX builds the line items, so do not pass `line_items`, `currency` or `unit_amount`.
+
+```python
+from fairx import ProductMapping, build_checkout_cart
+
+mapping = ProductMapping(stripe_to_fairx={'prod_ABC': '<fairx-product-id>'})
+cart = build_checkout_cart('DEU', ['prod_ABC', 'prod_ABC'], mapping)
+
+session = client.optim_stripe_create_checkout_session(
+    cart,
+    mode='payment',
+    success_url='https://example.com/success',
+)
+```
+
+A cart holds 1 to 100 items, the Stripe limit for `payment` mode. The SDK reads the current recommendation for each distinct FairX product (one request each) and creates the session only after all of them succeed. A Stripe product missing from the mapping raises `OptimInvalidCheckoutError`. A missing recommendation raises `OptimRecommendationNotFoundError` and no session is created. Only `mode='payment'` is supported.
 
 #### With explicit policy and strategy
 
