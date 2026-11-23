@@ -122,6 +122,14 @@ class OptimError(FairXError):
     """Base class for Optim API exceptions"""
 
 
+class OptimEntitlementRequiredError(OptimError, ExpiredApiKeyError):
+    """Raised when the API key lacks the required billing entitlement."""
+
+
+class OptimServiceUnavailableError(OptimError):
+    """Raised when FairX cannot serve an Optim request at present."""
+
+
 class OptimValidationError(OptimError, DataValidationError):
     """Base class for invalid Optim client input"""
 

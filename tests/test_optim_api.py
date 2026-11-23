@@ -3,6 +3,8 @@
 import niquests_mock
 import pytest
 
+from niquests import HTTPError
+
 from fairx import Client, exceptions
 from tests.optim_test_fixtures import (
     BASE,
@@ -47,7 +49,9 @@ def test_path_parameters_must_be_valid(client: Client) -> None:
 def test_counts_must_be_integers(client: Client, count: object) -> None:
     with pytest.raises(exceptions.OptimInvalidCountError):
         client.optim_update_historical_price(
-            PRODUCT_ID, PRICE_ID, sales_count=count
+            PRODUCT_ID,
+            PRICE_ID,
+            sales_count=count,  # ty: ignore[invalid-argument-type]
         )
 
 
@@ -121,3 +125,39 @@ def test_empty_recommendations_page_before_total_is_an_error(
     )
     with pytest.raises(exceptions.OptimError, match='empty page'):
         client.optim_get_recommendations(PRODUCT_ID)
+
+
+@pytest.mark.parametrize(
+    ('status', 'body', 'error_type', 'message'),
+    [
+        (
+            400,
+            {'errors': [{'code': 7001, 'message': 'Invalid country code'}]},
+            exceptions.OptimValidationError,
+            'Invalid country code',
+        ),
+        (402, {}, exceptions.OptimEntitlementRequiredError, 'entitlement'),
+        (
+            503,
+            {'error': 'Credential store unavailable'},
+            exceptions.OptimServiceUnavailableError,
+            'Credential store unavailable',
+        ),
+    ],
+)
+def test_api_errors_keep_the_http_response(
+    client: Client,
+    niquests_mock: niquests_mock.MockRouter,
+    status: int,
+    body: dict,
+    error_type: type[exceptions.OptimError],
+    message: str,
+) -> None:
+    niquests_mock.get(f'{BASE}/v1/optim/products/{PRODUCT_ID}').respond(
+        status_code=status, json=body
+    )
+    with pytest.raises(error_type, match=message) as exc:
+        client.optim_get_product(PRODUCT_ID)
+    assert isinstance(exc.value.__cause__, HTTPError)
+    assert exc.value.__cause__.response is not None
+    assert exc.value.__cause__.response.status_code == status
