@@ -535,7 +535,13 @@ class TestOptimRecommendations:
         )
 
         recommendations = client.optim_get_recommendations(PRODUCT_ID)
-        candidates = client.optim_preview_stripe_prices(recommendations)
+        candidates = client.optim_preview_stripe_prices(
+            [
+                rec
+                for rec in recommendations
+                if rec.country_code in euro_countries
+            ]
+        )
         euro_candidate = next(
             candidate
             for candidate in candidates
@@ -886,26 +892,25 @@ def test_whole_unit_stripe_price_through_checkout_and_publication(
 
 
 @pytest.mark.parametrize(
-    ('country', 'retired'), [('BGR', 'bgn'), ('HRV', 'hrk')]
+    ('country', 'currency'), [('BGR', 'bgn'), ('HRV', 'hrk')]
 )
-def test_euro_adoption_through_checkout_and_publication(
+def test_retired_stripe_currency(
     client: Client,
     monkeypatch: pytest.MonkeyPatch,
-    capture_stripe_checkout_create_calls: list,
-    capture_stripe_modify_calls: list,
     country: str,
-    retired: str,
+    currency: str,
 ) -> None:
+    assert country in countries_for_currency(currency)
+    assert country not in countries_for_currency('eur')
     recommendation = PriceRecommendation.model_validate(
-        {
-            **RECOMMENDATION_DEU,
-            'country_code': country,
-            'price_recommendation': 19.95,
-        }
+        {**RECOMMENDATION_DEU, 'country_code': country}
     )
-    monkeypatch.setattr(
-        client, 'optim_get_recommendation', lambda *_: recommendation
-    )
+    get_recommendation = MagicMock(return_value=recommendation)
+    monkeypatch.setattr(client, 'optim_get_recommendation', get_recommendation)
+    stripe_client = MagicMock()
+    monkeypatch.setattr(stripe, 'StripeClient', stripe_client)
+    history = MagicMock()
+    monkeypatch.setattr(client, 'optim_create_historical_price', history)
     cart = CheckoutCart(
         country_code=country,
         items=(
@@ -914,32 +919,25 @@ def test_euro_adoption_through_checkout_and_publication(
             ),
         ),
     )
-    client.optim_stripe_create_checkout_session(cart, mode='payment')
-    assert capture_stripe_checkout_create_calls[0]['line_items'][0][
-        'price_data'
-    ] == {
-        'product': 'prod_test',
-        'currency': 'eur',
-        'unit_amount': 1995,
-    }
-    assert country in countries_for_currency('EUR')
-    assert country not in countries_for_currency(retired)
-    candidates = client.optim_preview_stripe_prices([recommendation])
-    stale = candidates[0].model_copy(update={'currency': retired})
-    with pytest.raises(ValueError, match='does not use'):
-        client.optim_publish_stripe_prices('price_test', [stale])
-    assert capture_stripe_modify_calls == []
+    error = exceptions.OptimInvalidPriceError
+    message = f'Stripe no longer accepts {currency.upper()}'
+    with pytest.raises(error, match=message):
+        client.optim_stripe_create_checkout_session(cart, mode='payment')
+    with pytest.raises(error, match=message):
+        client.optim_preview_stripe_prices([recommendation])
 
-    create = MagicMock()
-    monkeypatch.setattr(
-        client, 'optim_list_historical_prices', lambda *a, **kw: []
+    approved = client.optim_preview_stripe_prices(
+        [PriceRecommendation.model_validate(RECOMMENDATION_USA)]
     )
-    monkeypatch.setattr(client, 'optim_create_historical_price', create)
-    client.optim_apply_stripe_prices('price_test', candidates)
-    assert capture_stripe_modify_calls[0]['currency_options'] == {
-        'eur': {'unit_amount': 1995}
-    }
-    assert create.call_args.args[:3] == (PRODUCT_ID, 19.95, country)
+    for saved_currency in (currency, 'eur'):
+        saved = approved[0].model_copy(
+            update={'currency': saved_currency, 'countries': [country]}
+        )
+        with pytest.raises(error, match=message):
+            client.optim_apply_stripe_prices('price_test', [*approved, saved])
+    get_recommendation.assert_not_called()
+    assert stripe_client.return_value.mock_calls == []
+    history.assert_not_called()
 
 
 class TestFairxOptimPriceRecoForStripePreview:

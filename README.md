@@ -260,11 +260,9 @@ client.optim_update_historical_price(
 )
 ```
 
-Enter Optim prices in the country's current currency, including EUR for
-Bulgaria (`BGR`) and Croatia (`HRV`). Recommendations, checkout, and history
-all use euros for those markets. Regenerate any saved Stripe candidates
-labelled BGN or HRK. Use a three-letter country code and a timezone-aware
-timestamp. The API defaults omitted counts to zero on creation.
+Enter Optim prices in the currency FairX assigns to the country. Use a
+three-letter country code and a timezone-aware timestamp. The API defaults
+omitted counts to zero on creation.
 On update, pass only the fields you want to change.
 
 ### Reading recommendations
@@ -366,6 +364,11 @@ client.optim_apply_stripe_prices(
     approved_candidates,
 )
 ```
+
+FairX currently assigns BGN to Bulgaria and HRK to Croatia. Stripe has
+retired both currencies. Optim raises `OptimInvalidPriceError` for these
+markets when you preview Stripe prices, publish a batch, or create a
+Checkout Session. If a batch includes either market, no prices are published.
 
 Optim reads the Stripe Price before publishing a batch. An archived Price
 raises `OptimInvalidPriceError`. If the approved default-currency amount

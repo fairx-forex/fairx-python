@@ -11,7 +11,7 @@ from uuid import UUID
 from niquests import HTTPError
 
 from fairx import exceptions
-from fairx.country_data import optim_currency_code
+from fairx.country_data import country_to_currency_code
 from fairx.exceptions import OptimProductNotFoundError
 from fairx.models import (
     CheckoutCart,
@@ -579,6 +579,15 @@ class PricingProvider(Protocol):
         """Create a provider checkout priced by the recommendations."""
 
 
+def _stripe_currency_for_country(country_code: str) -> str:
+    """Resolve the FairX denomination and reject retired Stripe currencies."""
+    currency = country_to_currency_code(country_code)
+    if currency in {'bgn', 'hrk'}:
+        msg = f'Stripe no longer accepts {currency.upper()} payments'
+        raise exceptions.OptimInvalidPriceError(msg)
+    return currency
+
+
 class StripeOptimAdapter:
     """Stripe implementation of the FairX pricing provider interface."""
 
@@ -643,7 +652,9 @@ class StripeOptimAdapter:
 
         line_items: list[SessionCreateParamsLineItem] = []
         for item, recommendation in priced_items:
-            currency = optim_currency_code(recommendation.country_code)
+            currency = _stripe_currency_for_country(
+                recommendation.country_code
+            )
             unit_amount = format_amount_for_stripe(
                 recommendation.price_recommendation, currency
             )
@@ -685,7 +696,7 @@ def _resolve_recommendations_for_stripe(
     product_id = recommendations[0].product_id
     by_currency: dict[str, list[CountryAmount]] = {}
     for rec in recommendations:
-        currency = optim_currency_code(rec.country_code)
+        currency = _stripe_currency_for_country(rec.country_code)
         by_currency.setdefault(currency, []).append(
             CountryAmount(
                 country=rec.country_code,
@@ -750,7 +761,7 @@ def _validated_candidates(
             msg = 'Each candidate must include distinct, non-empty countries'
             raise ValueError(msg)
         for country in countries:
-            if optim_currency_code(country) != currency:
+            if _stripe_currency_for_country(country) != currency:
                 msg = (
                     f'{country} does not use the candidate currency {currency}'
                 )
@@ -921,9 +932,10 @@ def stripe_create_checkout_session(
         msg = "Optim checkout supports mode='payment' only"
         raise exceptions.OptimInvalidCheckoutError(msg)
 
+    country = cart.country_code
+    _stripe_currency_for_country(country)
     adapter = StripeOptimAdapter(client.settings.stripe_api_key)
 
-    country = cart.country_code
     recommendations: dict[str, PriceRecommendation] = {}
     for item in cart.items:
         product_id = item.fairx_product_id

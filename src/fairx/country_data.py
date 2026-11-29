@@ -26,20 +26,13 @@ def country_to_currency_code(country_code: str) -> str:
     return COUNTRY_DATA[country_code.upper()]['currency'].lower()
 
 
-def optim_currency_code(country_code: str) -> str:
-    """Return the currency for Optim recommendations and price history."""
-    # The Convert API still calculates amounts in lev and kuna. Optim
-    # observations for these euro-area countries are entered in euros.
-    if country_code.upper() in {'BGR', 'HRV'}:
-        return 'eur'
-    return country_to_currency_code(country_code)
-
-
 def countries_for_currency(currency_code: str) -> list[str]:
     """Return countries whose Optim prices use the requested currency."""
-    target = currency_code.lower()
+    target = currency_code.upper()
     return [
-        code for code in COUNTRY_DATA if optim_currency_code(code) == target
+        code
+        for code, data in COUNTRY_DATA.items()
+        if data['currency'] == target
     ]
 
 
