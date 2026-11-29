@@ -28,7 +28,6 @@ OPTIM_MAX_PERCENT_ASSIGNED_VARIANT = 100.0
 OPTIM_MAX_PER_PAGE = 100
 COUNTRY_CODE_LENGTH = 3
 OPTIM_HISTORY_DUPLICATE_WINDOW = timedelta(minutes=5)
-OPTIM_HISTORY_PAGE_SIZE = 100
 HTTP_STATUS_BAD_REQUEST = 400
 HTTP_STATUS_SERVICE_UNAVAILABLE = 503
 HTTP_STATUS_UNAUTHORIZED = 401
@@ -755,7 +754,8 @@ def _record_published_prices(
         for country_code in candidate.countries:
             existing = _find_recent_matching_historical_price(
                 client,
-                candidate,
+                product_id,
+                price,
                 country_code,
                 percent_assigned_variant,
                 start_date,
@@ -775,53 +775,37 @@ def _record_published_prices(
     return records
 
 
-def _find_recent_matching_historical_price(
+def _find_recent_matching_historical_price(  # noqa: PLR0913
     client: Client,
-    candidate: StripeCurrencyOptionCandidate,
+    product_id: str,
+    price: float,
     country_code: str,
     percent_assigned_variant: float,
     now: datetime,
 ) -> HistoricalPricePoint | None:
-    """Find an identical price recorded today or in the last five minutes."""
-    from fairx.stripe import parse_amount_from_stripe  # noqa: PLC0415
-
-    price = parse_amount_from_stripe(
-        candidate.stripe_unit_amount, candidate.currency
+    """Reuse only the latest observation when it matches a recent publish."""
+    points = client.optim_list_historical_prices(
+        product_id,
+        page=1,
+        per_page=1,
+        country_code=country_code,
+        order_by='start_date',
+        order_by_direction='desc',
     )
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    recent_start = now - OPTIM_HISTORY_DUPLICATE_WINDOW
-    relevant_start = min(day_start, recent_start)
-    page = 1
-    while True:
-        points = client.optim_list_historical_prices(
-            candidate.product_id,
-            page=page,
-            per_page=OPTIM_HISTORY_PAGE_SIZE,
-            country_code=country_code,
-            order_by='start_date',
-            order_by_direction='desc',
-        )
-        for point in points:
-            point_start = point.start_date.astimezone(timezone.utc)
-            if (
-                point.country_code == country_code
-                and point.price == price
-                and point.percent_assigned_variant == percent_assigned_variant
-                and (
-                    point_start.date() == now.date()
-                    or recent_start <= point_start <= now
-                )
-            ):
-                return point
+    if not points:
+        return None
 
-        if len(points) < OPTIM_HISTORY_PAGE_SIZE:
-            return None
-        if (
-            min(point.start_date for point in points).astimezone(timezone.utc)
-            < relevant_start
-        ):
-            return None
-        page += 1
+    latest = points[0]
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    window_start = min(day_start, now - OPTIM_HISTORY_DUPLICATE_WINDOW)
+    if (
+        latest.country_code == country_code
+        and latest.price == price
+        and latest.percent_assigned_variant == percent_assigned_variant
+        and window_start <= latest.start_date <= now
+    ):
+        return latest
+    return None
 
 
 def build_checkout_cart(

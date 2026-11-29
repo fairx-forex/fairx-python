@@ -108,12 +108,12 @@ def mock_optim_api(
             hist_url,
             params={
                 'page': '1',
-                'per_page': '100',
+                'per_page': '1',
                 'country_code': country_code,
                 'order_by': 'start_date',
                 'order_by_direction': 'desc',
             },
-        ).respond(json=optim_page([], per_page=100), status_code=200)
+        ).respond(json=optim_page([], per_page=1), status_code=200)
     niquests_mock.get(hist_item_url).respond(
         json={'result': HISTORICAL_PRICE_DATA}, status_code=200
     )

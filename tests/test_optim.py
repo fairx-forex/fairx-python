@@ -1060,12 +1060,55 @@ class TestOptimApplyStripePrices:
         assert list_calls == [
             {
                 'page': 1,
-                'per_page': 100,
+                'per_page': 1,
                 'country_code': 'DEU',
                 'order_by': 'start_date',
                 'order_by_direction': 'desc',
             }
         ]
+
+    def test_same_day_reversal_creates_a_new_observation(
+        self,
+        client: Client,
+        monkeypatch: pytest.MonkeyPatch,
+        capture_stripe_modify_calls: list,
+    ) -> None:
+        now = datetime.now(timezone.utc)
+        original = HistoricalPricePoint.model_validate(
+            {
+                **HISTORICAL_PRICE_DATA,
+                'country_code': 'DEU',
+                'price': 25,
+                'start_date': now - timedelta(minutes=2),
+            }
+        )
+        newer = original.model_copy(
+            update={
+                'price': 30,
+                'start_date': now - timedelta(minutes=1),
+            }
+        )
+        history = [newer, original]
+
+        def list_history(
+            product_id: str, *, per_page: int, **kwargs: object
+        ) -> list[HistoricalPricePoint]:
+            return history[:per_page]
+
+        record = MagicMock(return_value=original)
+        monkeypatch.setattr(
+            client, 'optim_list_historical_prices', list_history
+        )
+        monkeypatch.setattr(client, 'optim_create_historical_price', record)
+        candidates = client.optim_preview_stripe_prices(
+            [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
+        )
+        client.optim_apply_stripe_prices('price_test', candidates)
+        assert capture_stripe_modify_calls[0]['currency_options']['eur'] == {
+            'unit_amount': 2500,
+        }
+        record.assert_called_once()
+        assert record.call_args.args[:3] == (PRODUCT_ID, 25, 'DEU')
 
     def test_apply_skips_matching_price_within_window_across_midnight(
         self,
