@@ -829,6 +829,9 @@ def _find_published_price(
     price: PublishedCountryPrice,
 ) -> HistoricalPricePoint | None:
     """Find this publication even after later prices have been recorded."""
+    # FairX sorts ISO timestamps as text. Optional fractional digits can
+    # place an earlier observation first within the same UTC second.
+    second_start = publication.published_at.replace(microsecond=0)
     page = 1
     per_page = 1
     while True:
@@ -841,7 +844,7 @@ def _find_published_price(
             order_by_direction='desc',
         )
         for point in points:
-            if point.start_date < publication.published_at:
+            if point.start_date < second_start:
                 return None
             if (
                 point.start_date == publication.published_at

@@ -1254,6 +1254,41 @@ class TestOptimApplyStripePrices:
         ] == [(1, 1), (1, 100), (2, 100)]
         assert len(capture_stripe_modify_calls) == 1
 
+    def test_replay_finds_fractional_timestamp_after_whole_second(
+        self,
+        client: Client,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        whole = '2026-11-29T10:00:00Z'
+        fractional = '2026-11-29T10:00:00.500000Z'
+        publication = OptimPricePublication.model_validate(
+            {
+                'published_at': fractional,
+                'product_id': PRODUCT_ID,
+                'percent_assigned_variant': 100,
+                'prices': [{'country_code': 'DEU', 'price': 25}],
+            }
+        )
+        rows = [
+            HistoricalPricePoint.model_validate(
+                {
+                    **HISTORICAL_PRICE_DATA,
+                    'country_code': 'DEU',
+                    'start_date': timestamp,
+                    'price': price,
+                }
+            )
+            for timestamp, price in sorted(
+                [(fractional, 25), (whole, 30)], reverse=True
+            )
+        ]
+        lookup = MagicMock(side_effect=[rows[:1], rows])
+        create = MagicMock()
+        monkeypatch.setattr(client, 'optim_list_historical_prices', lookup)
+        monkeypatch.setattr(client, 'optim_create_historical_price', create)
+        assert client.optim_record_published_prices(publication) == [rows[1]]
+        create.assert_not_called()
+
     def test_stripe_failure_does_not_record_history(
         self,
         client: Client,
