@@ -231,6 +231,74 @@ Use the smallest converted amount from all countries in the group.
 
 ---
 
+## Using the Optim API
+
+Install the core SDK with `uv add fairx` and set `FAIRX_API_KEY` to a key with
+an active API billing entitlement. The API assigns a UUID to each product and
+each price observation. Keep those IDs for subsequent reads, updates, and
+deletes.
+
+```python
+from datetime import datetime, timezone
+
+from fairx import Client
+
+client = Client()
+product = client.optim_create_product('Annual membership', 'Subscriptions')
+observation = client.optim_create_historical_price(
+    product.product_id,
+    price=99.0,
+    country_code='GBR',
+    start_date=datetime.now(timezone.utc),
+    percent_assigned_variant=100,
+)
+client.optim_update_historical_price(
+    product.product_id,
+    observation.price_id,
+    impression_count=240,
+    sales_count=8,
+)
+```
+
+Enter Optim prices in the currency FairX assigns to the country. Use a
+three-letter country code and a timezone-aware timestamp. The API defaults
+omitted counts to zero on creation.
+On update, pass only the fields you want to change.
+
+### Reading recommendations
+
+Once FairX has a recommendation for the product and country, retrieve it with
+`client.optim_get_recommendation(product.product_id, 'GBR')`. Its
+`price_recommendation` is the recommended amount, and
+`latest_historical_data_ts` identifies the latest historical data it uses.
+An unavailable recommendation raises `OptimRecommendationNotFoundError` from
+`fairx.exceptions`.
+
+### Listing products, observations, and recommendations
+
+`optim_list_products_page`, `optim_list_historical_prices_page`, and
+`optim_list_recommendations_page` return an `OptimPage`. Read the records from
+`result` and the page number, page size, row count, and total matching count
+from `result_info`. Pages start at 1 and accept up to 100 records.
+
+```python
+page = client.optim_list_products_page(
+    product_category='Subscriptions',
+    search='membership',
+    order_by='product_name',
+    order_by_direction='asc',
+)
+for entry in page.result:
+    print(entry.product_id, entry.product_name)
+```
+
+`optim_list_products` and `optim_list_historical_prices` return the records on
+one page. `optim_get_recommendations` fetches every matching page.
+Products and historical prices also have individual `optim_get_*`,
+`optim_update_*`, and `optim_delete_*` methods.
+See the [FairX API contract](https://api.fairx.forex/openapi.json) for the
+available filters and sort fields.
+
 ## Using with Stripe
 
 ### Installation
@@ -268,6 +336,97 @@ client.stripe_update_multicurrency_prices(
 ```
 
 The call above sets `usd` to `$29.99`, then derives fair prices for `eur`, `jpy`, `cad`, and `gbp` via FairX. Stripe receives all five currency options in one `Price.modify` call.
+
+### Staged Optim recommendations
+
+For `optim_create_product_from_stripe`, pass the name and category from your
+own catalogue, including the required `product_name` keyword. The SDK checks
+that your Stripe credentials can read the product, then sends only those two
+catalogue fields to FairX. For checkout, use a country your customer supplied
+to your store. Keep Stripe payment details and Stripe-generated risk data
+out of FairX requests. [Stripe Services Agreement](https://stripe.com/legal/ssa)
+
+Optim recommendation publication is deliberately split into separate calls. Your backend can retain the recommendations and candidates, present them for review, and pass only the approved candidates to Stripe:
+
+```python
+recommendations_by_country = client.optim_get_recommendations_for_countries(
+    'fairx_product_id',
+    ['DEU', 'FRA', 'JPN'],
+)
+candidates = client.optim_preview_stripe_prices(
+    list(recommendations_by_country.values())
+)
+
+# Load only candidates confirmed by your review flow.
+approved_candidates = load_approved_candidates('release-2025-03')
+client.optim_apply_stripe_prices(
+    'price_1Abc123',
+    approved_candidates,
+)
+```
+
+FairX currently assigns BGN to Bulgaria and HRK to Croatia. Stripe has
+retired both currencies. Optim raises `OptimInvalidPriceError` for these
+markets when you preview Stripe prices, publish a batch, or create a
+Checkout Session. If a batch includes either market, no prices are published.
+
+Optim reads the Stripe Price before publishing a batch. An archived Price
+raises `OptimInvalidPriceError`. If the approved default-currency amount
+differs from the active Price, Optim raises
+`OptimPriceReplacementRequiredError`. Create a replacement Price and
+switch to its ID when you are ready. A matching default amount is included
+in FairX history. Stripe receives only the additional currency options.
+
+Each confirmed publication records the approved charge for each country at
+the time Stripe confirmed it. Two releases can set the same price. Recording
+both preserves their order if an intervening price reaches FairX late.
+
+If Stripe succeeds and writing history fails, `optim_apply_stripe_prices`
+raises `fairx.exceptions.OptimPublicationHistoryError`. Save
+`error.publication.model_dump_json()` with the release. To use a separate
+history worker, call `optim_publish_stripe_prices` and save the receipt it
+returns. The worker needs only FairX credentials.
+
+```python
+from fairx import OptimPricePublication
+
+publication = OptimPricePublication.model_validate_json(saved_receipt)
+client.optim_record_published_prices(publication)
+```
+
+Run one history job per receipt at a time. A retry looks up observations at
+the original publication time, including when FairX committed a write but
+the response was lost. It makes no Stripe request.
+
+`optim_stripe_create_checkout_session` creates a one-time Stripe Checkout Session priced by FairX for one customer country (two- or three-letter code). Keep your own Stripe-to-FairX product mapping, load it into a `ProductMapping` once, and turn the Stripe product IDs from the checkout request into a validated `CheckoutCart` with `build_checkout_cart`. Repeated IDs add quantity. FairX builds the line items, so do not pass `line_items`, `currency` or `unit_amount`.
+
+```python
+from fairx import ProductMapping, build_checkout_cart
+
+mapping = ProductMapping(stripe_to_fairx={'prod_ABC': '<fairx-product-id>'})
+cart = build_checkout_cart('DEU', ['prod_ABC', 'prod_ABC'], mapping)
+
+# Use an attempt ID stored with the order before the first request.
+session = client.optim_stripe_create_checkout_session(
+    cart,
+    mode='payment',
+    idempotency_key=checkout_attempt_id,
+    success_url='https://example.com/success',
+)
+```
+
+Both checkout helpers accept an optional `idempotency_key`. Reuse the order's
+attempt ID when retrying after a timeout. Stripe requires the same session
+parameters for that key, including the computed prices. If a price has changed,
+reconcile the original attempt before starting another checkout with a new key.
+
+For Stripe Connect, set `stripe_account` on your server to the connected
+account authorised for that order. Keep API keys, account selection, and
+request headers under server control. Both checkout helpers pass these options
+directly to Stripe. FairX Optim receives the FairX product ID and country code
+for each recommendation.
+
+A cart holds 1 to 100 items, the Stripe limit for `payment` mode. The SDK reads the current recommendation for each distinct FairX product (one request each) and creates the session only after all of them succeed. A Stripe product missing from the mapping raises `OptimInvalidCheckoutError`. A missing recommendation raises `OptimRecommendationNotFoundError` and no session is created. Only `mode='payment'` is supported.
 
 #### With explicit policy and strategy
 

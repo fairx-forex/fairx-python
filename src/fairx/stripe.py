@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import stripe
 
 from fairx import exceptions
-from fairx.country_data import COUNTRY_DATA
+from fairx.country_data import COUNTRY_DATA, country_to_currency_code
 from fairx.models import (
     CountryAmount,
     CurrencyResolutionStrategy,
@@ -58,21 +58,13 @@ CURRENCY_EXPONENTS: dict[str, int] = {
 }
 
 
-def _get_stripe_client(api_key: str | None) -> stripe.StripeClient:
+def get_stripe_client(api_key: str | None) -> stripe.StripeClient:
     """Get a Stripe client instance with the given API key"""
     if not api_key:
         raise exceptions.StripeMissingApiKeyError
     return stripe.StripeClient(
         api_key, http_client=stripe.HTTPXClient(allow_sync_methods=True)
     )
-
-
-def country_to_currency_code(country_code: str) -> str:
-    """Map an ISO 3166-1 alpha-3 country code to its ISO 4217 currency code"""
-    if country_code.upper() not in COUNTRY_DATA:
-        msg = f'Unknown country code: {country_code}'
-        raise ValueError(msg)
-    return COUNTRY_DATA[country_code.upper()]['currency'].lower()
 
 
 def resolve_amounts(
@@ -115,11 +107,27 @@ def resolve_amounts(
     raise ValueError(msg)
 
 
+def stripe_charge_increment(currency: str) -> int:
+    """Stripe encodes whole ISK and UGX charges in hundredths of a unit."""
+    return 100 if currency.lower() in {'isk', 'ugx'} else 1
+
+
 def format_amount_for_stripe(amount: float, currency: str) -> int:
     """Convert a raw conversion amount to Stripe's smallest currency unit."""
     exponent = CURRENCY_EXPONENTS.get(currency.lower(), 2)
     scaled = Decimal(str(amount)) * (Decimal(10) ** exponent)
-    return int(scaled.to_integral_value(rounding=ROUND_HALF_UP))
+    increment = stripe_charge_increment(currency)
+    steps = (scaled / increment).to_integral_value(rounding=ROUND_HALF_UP)
+    return int(steps) * increment
+
+
+def parse_amount_from_stripe(
+    unit_amount: int | str | Decimal,
+    currency: str,
+) -> float:
+    """Convert a Stripe smallest-unit amount back to a decimal amount."""
+    exponent = CURRENCY_EXPONENTS.get(currency.lower(), 2)
+    return float(Decimal(str(unit_amount)) / (Decimal(10) ** exponent))
 
 
 def update_multicurrency_prices(  # noqa: PLR0913
@@ -138,12 +146,12 @@ def update_multicurrency_prices(  # noqa: PLR0913
     the Stripe price with currency-specific pricing options. All amounts are
     automatically converted to Stripe's smallest currency units (cents).
     """
-    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = get_stripe_client(client.settings.stripe_api_key)
 
     source_currency = country_to_currency_code(source_country)
 
     currency_options: dict[
-        str, stripe.params.PriceCreateParamsCurrencyOptions
+        str, stripe.params.PriceUpdateParamsCurrencyOptions
     ] = {
         source_currency: {
             'unit_amount': format_amount_for_stripe(
@@ -195,13 +203,35 @@ def update_multicurrency_prices(  # noqa: PLR0913
             'unit_amount': format_amount_for_stripe(resolved, currency),
         }
 
-    stripe_client.prices.update(
+    stripe_client.v1.prices.update(
         price_id,
         {'currency_options': currency_options},
     )
 
 
 CheckoutCreateParams = stripe.params.checkout.SessionCreateParams
+
+
+def submit_checkout_session(
+    stripe_client: stripe.StripeClient, params: CheckoutCreateParams
+) -> stripe.checkout.Session:
+    """Route Stripe request options separately from Checkout form fields."""
+    if params.get('idempotency_key') == '':
+        msg = 'A checkout idempotency key must be non-empty'
+        raise ValueError(msg)
+
+    fields = dict(params)
+    options = {
+        name: fields.pop(name)
+        for name in stripe.RequestOptions.__annotations__
+        if name in fields
+    }
+    payload = cast('CheckoutCreateParams', fields)
+    if options:
+        return stripe_client.v1.checkout.sessions.create(
+            payload, options=cast('stripe.RequestOptions', options)
+        )
+    return stripe_client.v1.checkout.sessions.create(payload)
 
 
 def create_checkout_session(
@@ -219,7 +249,7 @@ def create_checkout_session(
     creates a Stripe checkout session with the converted amount. The amount is
     automatically converted to Stripe's smallest currency unit (cents).
     """
-    stripe_client = _get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = get_stripe_client(client.settings.stripe_api_key)
 
     if not (line_items := kwargs.get('line_items')):
         raise exceptions.StripeLineItemsMissingError
@@ -244,6 +274,7 @@ def create_checkout_session(
             unit_amount,
         ).raw_value
 
+        price_data = price_data.copy()
         price_data['currency'] = country_to_currency_code(transaction_country)
         price_data['unit_amount'] = format_amount_for_stripe(
             transaction_amount,
@@ -253,14 +284,14 @@ def create_checkout_session(
         updated_line_items.append({**line_item, 'price_data': price_data})
 
     if add_metadata:
-        kwargs.setdefault('metadata', {})
-        kwargs['metadata'].update(
-            {
-                'fairx_source_country': source_country,
-                'fairx_transaction_country': transaction_country,
-            }
-        )
-
+        metadata = kwargs.get('metadata', {})
+        if isinstance(metadata, stripe.StripeObject):
+            metadata = metadata.to_dict()
+        kwargs['metadata'] = {
+            **metadata,
+            'fairx_source_country': source_country,
+            'fairx_transaction_country': transaction_country,
+        }
     kwargs['line_items'] = updated_line_items
 
-    return stripe_client.checkout.sessions.create(kwargs)
+    return submit_checkout_session(stripe_client, kwargs)

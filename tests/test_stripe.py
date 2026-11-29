@@ -4,8 +4,7 @@ import niquests_mock
 import pytest
 import stripe
 
-from fairx import Client
-from fairx import exceptions as fairx_exceptions
+from fairx import Client, exceptions as fairx_exceptions
 from fairx.models import CountryAmount
 from fairx.stripe import (
     CURRENCY_EXPONENTS,
@@ -60,7 +59,7 @@ class TestResolveAmounts:
         assert resolve_amounts(amounts, 'median') == 925.0
 
     def test_median_strategy_even_number_of_amounts(self) -> None:
-        """Validate that 'median' strategy returns the average of two middle amounts for even number of amounts"""  # noqa: E501
+        """Validate that 'median' strategy returns the average of two middle amounts for even number of amounts"""
         amounts = [
             CountryAmount(country='A', amount=10.0),
             CountryAmount(country='B', amount=40.0),
@@ -705,17 +704,19 @@ class TestCheckoutSuccessScenarios:
         assert line_items[1]['price_data']['currency'] == 'cad'
         assert line_items[1]['price_data']['unit_amount'] == 272306
 
-    def test_checkout_adds_metadata_without_clobbering_existing_values(
+    @pytest.mark.parametrize('enabled', [True, False])
+    def test_checkout_consumes_metadata_option(
         self,
+        *,
+        enabled: bool,
         mock_fairx_api: niquests_mock.MockRouter,
         capture_stripe_checkout_create_calls: list[dict[str, object]],
     ) -> None:
-        """Optional FairX metadata should merge into caller metadata."""
-        create_checkout_session(
-            client=self.client,
+        metadata = {'order_id': 'ord_123'}
+        self.client.stripe_create_checkout_session(
+            add_metadata=enabled,
             source_country='USA',
             transaction_country='DEU',
-            add_metadata=True,
             line_items=[
                 {
                     'price_data': {
@@ -725,18 +726,21 @@ class TestCheckoutSuccessScenarios:
                     'quantity': 1,
                 }
             ],
-            metadata={'order_id': 'ord_123'},
+            metadata=metadata,
             mode='payment',
             success_url='https://example.com/success',
             cancel_url='https://example.com/cancel',
         )
 
         payload = capture_stripe_checkout_create_calls[0]
-        assert payload['metadata'] == {
-            'order_id': 'ord_123',
-            'fairx_source_country': 'USA',
-            'fairx_transaction_country': 'DEU',
-        }
+        expected = dict(metadata)
+        if enabled:
+            expected.update(
+                fairx_source_country='USA', fairx_transaction_country='DEU'
+            )
+        assert 'add_metadata' not in payload
+        assert payload['metadata'] == expected
+        assert metadata == {'order_id': 'ord_123'}
 
 
 class TestCheckoutStripeErrorHandling:

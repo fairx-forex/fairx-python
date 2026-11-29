@@ -1,5 +1,12 @@
 """Named exceptions"""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from fairx.models import OptimPricePublication
+
 
 class FairXError(Exception):
     """Base class for all FairX exceptions"""
@@ -116,3 +123,71 @@ class StripeUnitAmountMissingError(StripeInputError):
             'line_items must include price_data.unit_amount'
             ' for Stripe checkout session creation'
         )
+
+
+class OptimError(FairXError):
+    """Base class for Optim API exceptions"""
+
+
+class OptimPublicationHistoryError(OptimError):
+    """Stripe confirmed the update, but FairX history is incomplete."""
+
+    def __init__(self, publication: OptimPricePublication) -> None:
+        """Retain the receipt needed to retry the FairX history write."""
+        self.publication = publication
+        super().__init__(
+            'Stripe updated the price. Retry optim_record_published_prices '
+            'with the attached publication.'
+        )
+
+
+class OptimEntitlementRequiredError(OptimError, ExpiredApiKeyError):
+    """Raised when the API key lacks the required billing entitlement."""
+
+
+class OptimServiceUnavailableError(OptimError):
+    """Raised when FairX cannot serve an Optim request at present."""
+
+
+class OptimValidationError(OptimError, DataValidationError):
+    """Base class for invalid Optim client input"""
+
+
+class OptimInvalidPriceError(OptimValidationError):
+    """Exception raised for invalid Optim price input"""
+
+
+class OptimPriceReplacementRequiredError(OptimInvalidPriceError):
+    """The requested base amount requires a new Stripe Price."""
+
+
+class OptimInvalidPercentAssignedVariantError(OptimValidationError):
+    """Exception raised for invalid percent_assigned_variant input"""
+
+
+class OptimInvalidCountError(OptimValidationError):
+    """Exception raised for invalid Optim count input"""
+
+
+class OptimInvalidPaginationError(OptimValidationError):
+    """Exception raised for invalid Optim pagination input"""
+
+
+class OptimInvalidTimestampError(OptimValidationError):
+    """Exception raised for invalid Optim timestamp input"""
+
+
+class OptimInvalidCheckoutError(OptimValidationError):
+    """Exception raised for invalid Optim checkout input"""
+
+
+class OptimProductNotFoundError(OptimError):
+    """Exception raised when a FairX Optim product is not found"""
+
+
+class OptimHistoricalPriceNotFoundError(OptimError):
+    """Exception raised when a historical price record is not found"""
+
+
+class OptimRecommendationNotFoundError(OptimError):
+    """Exception raised when a pricing recommendation is not found"""
