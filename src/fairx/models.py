@@ -126,7 +126,7 @@ class StripeCurrencyOptionCandidate(BaseModel):
     product_id: str
     currency: str
     recommended_price: float
-    stripe_unit_amount: int
+    stripe_unit_amount: int = Field(strict=True, ge=0)
     countries: list[str]
 
 

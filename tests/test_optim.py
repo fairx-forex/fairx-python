@@ -1315,6 +1315,65 @@ class TestOptimApplyStripePrices:
 
         assert calls == []
 
+    @pytest.mark.parametrize(
+        'updates',
+        [
+            {'product_id': 'invalid'},
+            {'countries': ['ZZZ']},
+            {'countries': ['USA', 'usa']},
+            {'countries': ['DEU']},
+            {'currency': 'EUR'},
+            {'stripe_unit_amount': -1},
+            {'stripe_unit_amount': True},
+            {'recommended_price': float('nan')},
+        ],
+    )
+    def test_invalid_batch_never_reaches_either_provider(
+        self,
+        client: Client,
+        capture_stripe_modify_calls: list,
+        monkeypatch: pytest.MonkeyPatch,
+        updates: dict,
+    ) -> None:
+        candidates = client.optim_preview_stripe_prices(
+            [
+                PriceRecommendation.model_validate(RECOMMENDATION_DEU),
+                PriceRecommendation.model_validate(RECOMMENDATION_USA),
+            ]
+        )
+        candidates[1] = candidates[1].model_copy(update=updates)
+        history = MagicMock()
+        monkeypatch.setattr(client, 'optim_list_historical_prices', history)
+        with pytest.raises((ValueError, exceptions.OptimValidationError)):
+            client.optim_apply_stripe_prices('price_test', candidates)
+        assert capture_stripe_modify_calls == []
+        history.assert_not_called()
+
+    def test_apply_normalises_restored_candidate(
+        self,
+        client: Client,
+        capture_stripe_modify_calls: list,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        candidate = StripeCurrencyOptionCandidate(
+            product_id=PRODUCT_ID.upper(),
+            currency='EUR',
+            countries=['deu'],
+            recommended_price=25,
+            stripe_unit_amount=2500,
+        )
+        create = MagicMock()
+        monkeypatch.setattr(client, 'optim_create_historical_price', create)
+        monkeypatch.setattr(
+            client, 'optim_list_historical_prices', MagicMock(return_value=[])
+        )
+        client.optim_apply_stripe_prices('price_test', [candidate])
+        assert capture_stripe_modify_calls[0]['currency_options'] == {
+            'eur': {'unit_amount': 2500}
+        }
+        assert create.call_args.args[:3] == (PRODUCT_ID, 25, 'DEU')
+        assert candidate.countries == ['deu']
+
     def test_apply_rejects_candidates_from_multiple_products(
         self,
         client: Client,
@@ -1324,7 +1383,7 @@ class TestOptimApplyStripePrices:
             [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
         )[0]
         other_candidate = candidate.model_copy(
-            update={'currency': 'usd', 'product_id': 'another-product'}
+            update={'currency': 'usd', 'product_id': PRICE_ID}
         )
 
         with pytest.raises(ValueError, match='one FairX product'):

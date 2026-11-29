@@ -691,6 +691,59 @@ def preview_stripe_prices(
     return _resolve_recommendations_for_stripe(recommendations)
 
 
+def _validated_candidates(
+    candidates: list[StripeCurrencyOptionCandidate],
+) -> list[StripeCurrencyOptionCandidate]:
+    """Check the entire reviewed batch before making any external write."""
+    from fairx.stripe import (  # noqa: PLC0415
+        country_to_currency_code,
+        stripe_charge_increment,
+    )
+
+    currencies = [candidate.currency.lower() for candidate in candidates]
+    if not candidates or len(currencies) != len(set(currencies)):
+        msg = 'Pass at least one candidate with unique currencies'
+        raise ValueError(msg)
+    product_ids = {_uuid_segment(item.product_id) for item in candidates}
+    if len(product_ids) != 1:
+        msg = 'All candidates must belong to one FairX product'
+        raise ValueError(msg)
+
+    product_id = product_ids.pop()
+    validated = []
+    for candidate, currency in zip(candidates, currencies, strict=True):
+        _validate_price(candidate.recommended_price)
+        amount = candidate.stripe_unit_amount
+        _validate_count('stripe_unit_amount', amount)
+        increment = stripe_charge_increment(currency)
+        if amount % increment:
+            msg = (
+                f'Stripe requires {currency.upper()} unit amounts '
+                f'to be multiples of {increment}; preview the price again'
+            )
+            raise exceptions.OptimInvalidPriceError(msg)
+        countries = [_country_code(code) for code in candidate.countries]
+        if not countries or len(countries) != len(set(countries)):
+            msg = 'Each candidate must include distinct, non-empty countries'
+            raise ValueError(msg)
+        for country in countries:
+            if country_to_currency_code(country) != currency:
+                msg = (
+                    f'{country} does not use the candidate currency {currency}'
+                )
+                raise ValueError(msg)
+        validated.append(
+            candidate.model_copy(
+                update={
+                    'product_id': product_id,
+                    'currency': currency,
+                    'countries': countries,
+                }
+            )
+        )
+    return validated
+
+
 def apply_stripe_prices(
     client: Client,
     stripe_price_id: str,
@@ -699,52 +752,14 @@ def apply_stripe_prices(
     percent_assigned_variant: float = 100.0,
 ) -> list[HistoricalPricePoint]:
     """Apply approved Stripe prices, then record them in FairX history."""
-    from fairx.stripe import stripe_charge_increment  # noqa: PLC0415
-
-    currencies = [candidate.currency for candidate in approved_candidates]
-    if not approved_candidates or len(currencies) != len(set(currencies)):
-        msg = 'Pass at least one candidate with unique currencies'
-        raise ValueError(msg)
-    product_ids = {candidate.product_id for candidate in approved_candidates}
-    if len(product_ids) > 1:
-        msg = 'All candidates must belong to one FairX product'
-        raise ValueError(msg)
-    if not isfinite(percent_assigned_variant) or not (
-        OPTIM_MIN_PERCENT_ASSIGNED_VARIANT
-        <= percent_assigned_variant
-        <= OPTIM_MAX_PERCENT_ASSIGNED_VARIANT
-    ):
-        msg = (
-            'percent_assigned_variant must be between '
-            f'{OPTIM_MIN_PERCENT_ASSIGNED_VARIANT:.0f} and '
-            f'{OPTIM_MAX_PERCENT_ASSIGNED_VARIANT:.0f}'
-        )
-        raise exceptions.OptimInvalidPercentAssignedVariantError(msg)
-
-    recorded_countries: set[str] = set()
-    for candidate in approved_candidates:
-        increment = stripe_charge_increment(candidate.currency)
-        if candidate.stripe_unit_amount % increment:
-            msg = (
-                f'Stripe requires {candidate.currency.upper()} unit amounts '
-                f'to be multiples of {increment}; preview the price again'
-            )
-            raise exceptions.OptimInvalidPriceError(msg)
-        if not candidate.countries:
-            msg = 'Each candidate must include at least one country'
-            raise ValueError(msg)
-        for country_code in candidate.countries:
-            if country_code in recorded_countries:
-                msg = f'Country {country_code} appears in multiple candidates'
-                raise ValueError(msg)
-            recorded_countries.add(country_code)
-
+    _validate_percent_assigned_variant(percent_assigned_variant)
+    approved_candidates = _validated_candidates(approved_candidates)
     StripeOptimAdapter(client.settings.stripe_api_key).apply(
         approved_candidates, provider_price_id=stripe_price_id
     )
     return _record_published_prices(
         client,
-        next(iter(product_ids)),
+        approved_candidates[0].product_id,
         approved_candidates,
         percent_assigned_variant=percent_assigned_variant,
     )
