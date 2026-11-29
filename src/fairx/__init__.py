@@ -11,6 +11,12 @@ from fairx.models import (
     HistoricalPricePoint as HistoricalPricePoint,
 )
 from fairx.models import (
+    OptimListResultInfo as OptimListResultInfo,
+)
+from fairx.models import (
+    OptimPage as OptimPage,
+)
+from fairx.models import (
     OptimProduct as OptimProduct,
 )
 from fairx.models import (

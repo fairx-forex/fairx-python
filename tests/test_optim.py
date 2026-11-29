@@ -507,6 +507,7 @@ class TestOptimRecommendations:
             f'{recommendations_url}?page=1&per_page=100'
         ).respond(
             json={
+                'success': True,
                 'result': recommendation_data[:100],
                 'result_info': {
                     'count': 100,
@@ -521,6 +522,7 @@ class TestOptimRecommendations:
             f'{recommendations_url}?page=2&per_page=100'
         ).respond(
             json={
+                'success': True,
                 'result': recommendation_data[100:],
                 'result_info': {
                     'count': 1,
@@ -740,65 +742,65 @@ class TestOptimErrorMapping:
     def test_401_missing_key_raises_missing_api_key_error(
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
-        niquests_mock.get(f'{BASE}/v1/optim/products/x').respond(
+        niquests_mock.get(f'{BASE}/v1/optim/products/{PRODUCT_ID}').respond(
             json={'error': 'Missing API key'}, status_code=401
         )
         with pytest.raises(exceptions.MissingApiKeyError):
-            self.client.optim_get_product('x')
+            self.client.optim_get_product(PRODUCT_ID)
 
     def test_401_invalid_key_raises_invalid_api_key_error(
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
-        niquests_mock.get(f'{BASE}/v1/optim/products/x').respond(
+        niquests_mock.get(f'{BASE}/v1/optim/products/{PRODUCT_ID}').respond(
             json={'error': 'Invalid API key'}, status_code=401
         )
         with pytest.raises(exceptions.InvalidApiKeyError):
-            self.client.optim_get_product('x')
+            self.client.optim_get_product(PRODUCT_ID)
 
     def test_402_raises_expired_api_key_error(
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
-        niquests_mock.get(f'{BASE}/v1/optim/products/x').respond(
+        niquests_mock.get(f'{BASE}/v1/optim/products/{PRODUCT_ID}').respond(
             json={}, status_code=402
         )
         with pytest.raises(exceptions.ExpiredApiKeyError):
-            self.client.optim_get_product('x')
+            self.client.optim_get_product(PRODUCT_ID)
 
     def test_429_raises_rate_limit_exceeded(
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
-        niquests_mock.get(f'{BASE}/v1/optim/products/x').respond(
+        niquests_mock.get(f'{BASE}/v1/optim/products/{PRODUCT_ID}').respond(
             json={}, status_code=429
         )
         with pytest.raises(exceptions.RateLimitExceededError):
-            self.client.optim_get_product('x')
+            self.client.optim_get_product(PRODUCT_ID)
 
     def test_404_on_product_raises_product_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
-        niquests_mock.get(f'{BASE}/v1/optim/products/x').respond(
+        niquests_mock.get(f'{BASE}/v1/optim/products/{PRODUCT_ID}').respond(
             json={}, status_code=404
         )
         with pytest.raises(exceptions.OptimProductNotFoundError):
-            self.client.optim_get_product('x')
+            self.client.optim_get_product(PRODUCT_ID)
 
     def test_404_on_historical_price_raises_historical_price_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
         niquests_mock.get(
-            f'{BASE}/v1/optim/products/{PRODUCT_ID}/historical-prices/x'
+            f'{BASE}/v1/optim/products/{PRODUCT_ID}/historical-prices/{PRICE_ID}'
         ).respond(json={}, status_code=404)
         with pytest.raises(exceptions.OptimHistoricalPriceNotFoundError):
-            self.client.optim_get_historical_price(PRODUCT_ID, 'x')
+            self.client.optim_get_historical_price(PRODUCT_ID, PRICE_ID)
 
     def test_404_on_historical_price_collection_raises_product_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
         niquests_mock.get(
-            f'{BASE}/v1/optim/products/x/historical-prices?page=1&per_page=20'
+            f'{BASE}/v1/optim/products/{PRODUCT_ID}/historical-prices?page=1&per_page=20'
         ).respond(json={}, status_code=404)
         with pytest.raises(exceptions.OptimProductNotFoundError):
-            self.client.optim_list_historical_prices('x')
+            self.client.optim_list_historical_prices(PRODUCT_ID)
 
     def test_404_on_recommendation_raises_recommendation_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -813,10 +815,10 @@ class TestOptimErrorMapping:
         self, niquests_mock: niquests_mock_module.MockRouter
     ) -> None:
         niquests_mock.get(
-            f'{BASE}/v1/optim/products/x/recommendations?page=1&per_page=100'
+            f'{BASE}/v1/optim/products/{PRODUCT_ID}/recommendations?page=1&per_page=100'
         ).respond(json={}, status_code=404)
         with pytest.raises(exceptions.OptimProductNotFoundError):
-            self.client.optim_get_recommendations('x')
+            self.client.optim_get_recommendations(PRODUCT_ID)
 
 
 # ---------------------------------------------------------------------------
