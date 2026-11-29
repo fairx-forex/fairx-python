@@ -18,13 +18,28 @@ class _CountryData(TypedDict):
     population: int  # Population count
 
 
+def country_to_currency_code(country_code: str) -> str:
+    """Map an ISO 3166-1 alpha-3 country code to its ISO 4217 currency code"""
+    if country_code.upper() not in COUNTRY_DATA:
+        msg = f'Unknown country code: {country_code}'
+        raise ValueError(msg)
+    return COUNTRY_DATA[country_code.upper()]['currency'].lower()
+
+
+def optim_currency_code(country_code: str) -> str:
+    """Return the currency for Optim recommendations and price history."""
+    # The Convert API still calculates amounts in lev and kuna. Optim
+    # observations for these euro-area countries are entered in euros.
+    if country_code.upper() in {'BGR', 'HRV'}:
+        return 'eur'
+    return country_to_currency_code(country_code)
+
+
 def countries_for_currency(currency_code: str) -> list[str]:
-    """Return alpha-3 country codes whose currency matches the input."""
-    target = currency_code.upper()
+    """Return countries whose Optim prices use the requested currency."""
+    target = currency_code.lower()
     return [
-        code
-        for code, data in COUNTRY_DATA.items()
-        if data['currency'].upper() == target
+        code for code in COUNTRY_DATA if optim_currency_code(code) == target
     ]
 
 

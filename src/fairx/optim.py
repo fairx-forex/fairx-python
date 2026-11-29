@@ -11,6 +11,7 @@ from uuid import UUID
 from niquests import HTTPError
 
 from fairx import exceptions
+from fairx.country_data import optim_currency_code
 from fairx.exceptions import OptimProductNotFoundError
 from fairx.models import (
     CheckoutCart,
@@ -633,14 +634,13 @@ class StripeOptimAdapter:
     ) -> stripe.checkout.Session:
         """Create a Stripe checkout session priced by FairX."""
         from fairx.stripe import (  # noqa: PLC0415
-            country_to_currency_code,
             format_amount_for_stripe,
             submit_checkout_session,
         )
 
         line_items: list[SessionCreateParamsLineItem] = []
         for item, recommendation in priced_items:
-            currency = country_to_currency_code(recommendation.country_code)
+            currency = optim_currency_code(recommendation.country_code)
             unit_amount = format_amount_for_stripe(
                 recommendation.price_recommendation, currency
             )
@@ -665,7 +665,6 @@ def _resolve_recommendations_for_stripe(
 ) -> list[StripeCurrencyOptionCandidate]:
     """Resolve country recommendations into Stripe currency options."""
     from fairx.stripe import (  # noqa: PLC0415
-        country_to_currency_code,
         format_amount_for_stripe,
         resolve_amounts,
     )
@@ -683,7 +682,7 @@ def _resolve_recommendations_for_stripe(
     product_id = recommendations[0].product_id
     by_currency: dict[str, list[CountryAmount]] = {}
     for rec in recommendations:
-        currency = country_to_currency_code(rec.country_code)
+        currency = optim_currency_code(rec.country_code)
         by_currency.setdefault(currency, []).append(
             CountryAmount(
                 country=rec.country_code,
@@ -719,10 +718,7 @@ def _validated_candidates(
     candidates: list[StripeCurrencyOptionCandidate],
 ) -> list[StripeCurrencyOptionCandidate]:
     """Check the entire reviewed batch before making any external write."""
-    from fairx.stripe import (  # noqa: PLC0415
-        country_to_currency_code,
-        stripe_charge_increment,
-    )
+    from fairx.stripe import stripe_charge_increment  # noqa: PLC0415
 
     currencies = [candidate.currency.lower() for candidate in candidates]
     if not candidates or len(currencies) != len(set(currencies)):
@@ -751,7 +747,7 @@ def _validated_candidates(
             msg = 'Each candidate must include distinct, non-empty countries'
             raise ValueError(msg)
         for country in countries:
-            if country_to_currency_code(country) != currency:
+            if optim_currency_code(country) != currency:
                 msg = (
                     f'{country} does not use the candidate currency {currency}'
                 )

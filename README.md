@@ -260,8 +260,11 @@ client.optim_update_historical_price(
 )
 ```
 
-Prices are in the country's currency. Use a three-letter country code and a
-timezone-aware timestamp. The API defaults omitted counts to zero on creation.
+Enter Optim prices in the country's current currency, including EUR for
+Bulgaria (`BGR`) and Croatia (`HRV`). Recommendations, checkout, and history
+all use euros for those markets. Regenerate any saved Stripe candidates
+labelled BGN or HRK. Use a three-letter country code and a timezone-aware
+timestamp. The API defaults omitted counts to zero on creation.
 On update, pass only the fields you want to change.
 
 ### Reading recommendations

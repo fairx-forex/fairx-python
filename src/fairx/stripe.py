@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 import stripe
 
 from fairx import exceptions
-from fairx.country_data import COUNTRY_DATA
+from fairx.country_data import COUNTRY_DATA, country_to_currency_code
 from fairx.models import (
     CountryAmount,
     CurrencyResolutionStrategy,
@@ -65,14 +65,6 @@ def get_stripe_client(api_key: str | None) -> stripe.StripeClient:
     return stripe.StripeClient(
         api_key, http_client=stripe.HTTPXClient(allow_sync_methods=True)
     )
-
-
-def country_to_currency_code(country_code: str) -> str:
-    """Map an ISO 3166-1 alpha-3 country code to its ISO 4217 currency code"""
-    if country_code.upper() not in COUNTRY_DATA:
-        msg = f'Unknown country code: {country_code}'
-        raise ValueError(msg)
-    return COUNTRY_DATA[country_code.upper()]['currency'].lower()
 
 
 def resolve_amounts(

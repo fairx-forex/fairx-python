@@ -480,9 +480,9 @@ class TestOptimRecommendations:
         euro_countries = countries_for_currency('EUR')
         other_countries = [
             country_code
-            for country_code, data in COUNTRY_DATA.items()
-            if data['currency'] != 'EUR'
-        ][:77]
+            for country_code in COUNTRY_DATA
+            if country_code not in euro_countries
+        ][: 101 - len(euro_countries)]
         country_codes = [
             *euro_countries[:-1],
             *other_countries,
@@ -883,6 +883,63 @@ def test_whole_unit_stripe_price_through_checkout_and_publication(
     ):
         client.optim_apply_stripe_prices('price_a', [stale])
     assert len(capture_stripe_modify_calls) == 1
+
+
+@pytest.mark.parametrize(
+    ('country', 'retired'), [('BGR', 'bgn'), ('HRV', 'hrk')]
+)
+def test_euro_adoption_through_checkout_and_publication(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    capture_stripe_checkout_create_calls: list,
+    capture_stripe_modify_calls: list,
+    country: str,
+    retired: str,
+) -> None:
+    recommendation = PriceRecommendation.model_validate(
+        {
+            **RECOMMENDATION_DEU,
+            'country_code': country,
+            'price_recommendation': 19.95,
+        }
+    )
+    monkeypatch.setattr(
+        client, 'optim_get_recommendation', lambda *_: recommendation
+    )
+    cart = CheckoutCart(
+        country_code=country,
+        items=(
+            CheckoutItem(
+                stripe_product_id='prod_test', fairx_product_id=PRODUCT_ID
+            ),
+        ),
+    )
+    client.optim_stripe_create_checkout_session(cart, mode='payment')
+    assert capture_stripe_checkout_create_calls[0]['line_items'][0][
+        'price_data'
+    ] == {
+        'product': 'prod_test',
+        'currency': 'eur',
+        'unit_amount': 1995,
+    }
+    assert country in countries_for_currency('EUR')
+    assert country not in countries_for_currency(retired)
+    candidates = client.optim_preview_stripe_prices([recommendation])
+    stale = candidates[0].model_copy(update={'currency': retired})
+    with pytest.raises(ValueError, match='does not use'):
+        client.optim_publish_stripe_prices('price_test', [stale])
+    assert capture_stripe_modify_calls == []
+
+    create = MagicMock()
+    monkeypatch.setattr(
+        client, 'optim_list_historical_prices', lambda *a, **kw: []
+    )
+    monkeypatch.setattr(client, 'optim_create_historical_price', create)
+    client.optim_apply_stripe_prices('price_test', candidates)
+    assert capture_stripe_modify_calls[0]['currency_options'] == {
+        'eur': {'unit_amount': 1995}
+    }
+    assert create.call_args.args[:3] == (PRODUCT_ID, 19.95, country)
 
 
 class TestFairxOptimPriceRecoForStripePreview:
