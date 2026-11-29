@@ -6,8 +6,7 @@ from importlib.util import find_spec
 from typing import TYPE_CHECKING, Literal
 from warnings import warn
 
-from niquests import HTTPError
-from niquests import Session as NiquestsSession
+from niquests import HTTPError, Session as NiquestsSession
 
 from fairx import exceptions, optim
 from fairx.config import Settings

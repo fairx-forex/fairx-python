@@ -4,8 +4,7 @@ import niquests_mock
 import pytest
 import stripe
 
-from fairx import Client
-from fairx import exceptions as fairx_exceptions
+from fairx import Client, exceptions as fairx_exceptions
 from fairx.models import CountryAmount
 from fairx.stripe import (
     CURRENCY_EXPONENTS,
