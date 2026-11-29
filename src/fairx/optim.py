@@ -602,6 +602,9 @@ class StripeOptimAdapter:
         """Update a Stripe price's currency options from recommendations."""
         prices = self._stripe_client.v1.prices
         current = prices.retrieve(provider_price_id)
+        if not current.active:
+            msg = f'Stripe Price {provider_price_id} is archived'
+            raise exceptions.OptimInvalidPriceError(msg)
         stripe_currency_options: dict[
             str, PriceUpdateParamsCurrencyOptions
         ] = {}

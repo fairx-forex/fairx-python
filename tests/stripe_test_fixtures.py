@@ -21,6 +21,7 @@ def configure_stripe_sdk(
             return stripe.Price.construct_from(
                 {
                     'id': price_id,
+                    'active': True,
                     'currency': 'gbp',
                     'unit_amount': 2000,
                     'unit_amount_decimal': '2000',

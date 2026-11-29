@@ -14,21 +14,24 @@ from tests.optim_test_fixtures import PRODUCT_ID
 
 
 @pytest.mark.parametrize(
-    ('base_decimal', 'include_eur', 'requires_replacement'),
+    ('base_decimal', 'include_eur', 'active', 'error_message'),
     [
-        ('3000', True, True),
-        ('2500.125', True, True),
-        (None, True, True),
-        ('2500', True, False),
-        ('2500', False, False),
+        ('3000', True, True, 'replacement'),
+        ('2500.125', True, True, 'replacement'),
+        (None, True, True, 'replacement'),
+        ('2500', True, True, None),
+        ('2500', False, True, None),
+        ('2500', False, False, 'archived'),
+        ('2500', True, False, 'archived'),
     ],
 )
 def test_default_currency_publication(
     monkeypatch: pytest.MonkeyPatch,
     base_decimal: str | None,
+    error_message: str | None,
     *,
     include_eur: bool,
-    requires_replacement: bool,
+    active: bool,
 ) -> None:
     requests: list[httpx.Request] = []
 
@@ -41,6 +44,7 @@ def test_default_currency_publication(
             json={
                 'object': 'price',
                 'id': 'price_test',
+                'active': active,
                 'currency': 'usd',
                 'unit_amount': None if base_decimal is None else 2500,
                 'unit_amount_decimal': base_decimal,
@@ -50,7 +54,7 @@ def test_default_currency_publication(
     monkeypatch.setattr(httpx.Client, 'send', send)
     monkeypatch.setattr(stripe, 'StripeClient', StripeClient)
     client = Client(api_key='test_fairx', stripe_api_key='sk_test')
-    history = Mock()
+    history = Mock(return_value=[])
     monkeypatch.setattr(client, 'optim_list_historical_prices', history)
     usd = StripeCurrencyOptionCandidate(
         product_id=PRODUCT_ID,
@@ -61,11 +65,21 @@ def test_default_currency_publication(
     )
     eur = usd.model_copy(update={'currency': 'eur', 'countries': ['DEU']})
     candidates = [eur, usd] if include_eur else [usd]
-    if requires_replacement:
-        with pytest.raises(exceptions.OptimPriceReplacementRequiredError):
+    if error_message:
+        create_history = Mock()
+        monkeypatch.setattr(
+            client, 'optim_create_historical_price', create_history
+        )
+        error_type = (
+            exceptions.OptimPriceReplacementRequiredError
+            if active
+            else exceptions.OptimInvalidPriceError
+        )
+        with pytest.raises(error_type, match=error_message):
             client.optim_apply_stripe_prices('price_test', candidates)
         assert [r.method for r in requests] == ['GET']
         history.assert_not_called()
+        create_history.assert_not_called()
     else:
         publication = client.optim_publish_stripe_prices(
             'price_test', candidates
