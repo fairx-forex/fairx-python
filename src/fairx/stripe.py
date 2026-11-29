@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import stripe
 
@@ -223,17 +223,23 @@ CheckoutCreateParams = stripe.params.checkout.SessionCreateParams
 def submit_checkout_session(
     stripe_client: stripe.StripeClient, params: CheckoutCreateParams
 ) -> stripe.checkout.Session:
-    """Create a session with the caller's retry key in the request header."""
-    payload = params.copy()
-    key = payload.pop('idempotency_key', None)
-    if key is None:
-        return stripe_client.v1.checkout.sessions.create(payload)
-    if not key:
+    """Route Stripe request options separately from Checkout form fields."""
+    if params.get('idempotency_key') == '':
         msg = 'A checkout idempotency key must be non-empty'
         raise ValueError(msg)
-    return stripe_client.v1.checkout.sessions.create(
-        payload, options={'idempotency_key': key}
-    )
+
+    fields = dict(params)
+    options = {
+        name: fields.pop(name)
+        for name in stripe.RequestOptions.__annotations__
+        if name in fields
+    }
+    payload = cast('CheckoutCreateParams', fields)
+    if options:
+        return stripe_client.v1.checkout.sessions.create(
+            payload, options=cast('stripe.RequestOptions', options)
+        )
+    return stripe_client.v1.checkout.sessions.create(payload)
 
 
 def create_checkout_session(

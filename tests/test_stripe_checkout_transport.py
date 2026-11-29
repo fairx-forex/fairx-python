@@ -16,8 +16,9 @@ from tests.optim_test_fixtures import PRODUCT_ID, RECOMMENDATION_DEU
 
 
 @pytest.mark.parametrize('pricing', ['convert', 'optim'])
+@pytest.mark.parametrize('key', ['order-attempt-1', None])
 def test_lost_response_reuses_header_and_session_payload(
-    pricing: str, monkeypatch: pytest.MonkeyPatch
+    pricing: str, key: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     requests: list[httpx.Request] = []
 
@@ -63,10 +64,20 @@ def test_lost_response_reuses_header_and_session_payload(
         )
     ]
 
+    options: stripe.RequestOptions = {
+        'api_key': 'sk_test_merchant',
+        'stripe_account': 'acct_merchant',
+        'stripe_version': '2025-03-31.basil',
+        'headers': {'X-Test-Trace': 'merchant-attempt'},
+        'max_network_retries': 0,
+    }
+    if key is not None:
+        options['idempotency_key'] = key
+
     def checkout() -> None:
         if pricing == 'optim':
             client.optim_stripe_create_checkout_session(
-                cart, mode='payment', idempotency_key='order-attempt-1'
+                cart, mode='payment', **options
             )
         else:
             client.stripe_create_checkout_session(
@@ -74,7 +85,7 @@ def test_lost_response_reuses_header_and_session_payload(
                 'DEU',
                 line_items=items,
                 mode='payment',
-                idempotency_key='order-attempt-1',
+                **options,
             )
 
     with pytest.raises(stripe.APIConnectionError):
@@ -83,8 +94,15 @@ def test_lost_response_reuses_header_and_session_payload(
     assert len(requests) == 2
     for request in requests:
         assert request.url.path == '/v1/checkout/sessions'
-        assert request.headers['Idempotency-Key'] == 'order-attempt-1'
+        assert request.headers['Stripe-Account'] == 'acct_merchant'
+        assert request.headers['Authorization'] == 'Bearer sk_test_merchant'
+        assert request.headers['Stripe-Version'] == '2025-03-31.basil'
+        assert request.headers['X-Test-Trace'] == 'merchant-attempt'
+        if key is not None:
+            assert request.headers['Idempotency-Key'] == key
     assert requests[0].content == requests[1].content
     fields = parse_qs(requests[1].content.decode())
-    assert 'idempotency_key' not in fields
+    assert not {field.split('[')[0] for field in fields}.intersection(
+        stripe.RequestOptions.__annotations__
+    )
     assert fields['line_items[0][price_data][unit_amount]'] == ['2500']

@@ -381,6 +381,12 @@ attempt ID when retrying after a timeout. Stripe requires the same session
 parameters for that key, including the computed prices. If a price has changed,
 reconcile the original attempt before starting another checkout with a new key.
 
+For Stripe Connect, set `stripe_account` on your server to the connected
+account authorised for that order. Keep API keys, account selection, and
+request headers under server control. Both checkout helpers pass these options
+directly to Stripe. FairX Optim receives the FairX product ID and country code
+for each recommendation.
+
 A cart holds 1 to 100 items, the Stripe limit for `payment` mode. The SDK reads the current recommendation for each distinct FairX product (one request each) and creates the session only after all of them succeed. A Stripe product missing from the mapping raises `OptimInvalidCheckoutError`. A missing recommendation raises `OptimRecommendationNotFoundError` and no session is created. Only `mode='payment'` is supported.
 
 #### With explicit policy and strategy
