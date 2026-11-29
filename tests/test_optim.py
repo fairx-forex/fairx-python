@@ -1660,6 +1660,13 @@ class TestCheckoutModels:
     def test_mapping_is_read_only(self) -> None:
         source = {'prod_a': 'f1'}
         mapping = ProductMapping(stripe_to_fairx=source)
+        assert mapping.model_dump(warnings='error') == {
+            'stripe_to_fairx': {'prod_a': 'f1'}
+        }
+        restored = ProductMapping.model_validate_json(
+            mapping.model_dump_json()
+        )
+        assert restored == mapping
         source['prod_b'] = 'f2'
         assert dict(mapping.stripe_to_fairx) == {'prod_a': 'f1'}
         with pytest.raises(TypeError):

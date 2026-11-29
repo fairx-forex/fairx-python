@@ -5,7 +5,13 @@ from datetime import datetime
 from types import MappingProxyType
 from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+)
 from pydantic.alias_generators import to_camel
 
 from fairx.country_data import alpha3_country_code
@@ -143,6 +149,10 @@ class ProductMapping(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     stripe_to_fairx: Mapping[str, str]
+
+    @field_serializer('stripe_to_fairx')
+    def _serialize_mapping(self, value: Mapping[str, str]) -> dict[str, str]:
+        return dict(value)
 
     @field_validator('stripe_to_fairx')
     @classmethod
