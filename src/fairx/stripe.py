@@ -159,7 +159,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
     source_currency = country_to_currency_code(source_country)
 
     currency_options: dict[
-        str, stripe.params.PriceCreateParamsCurrencyOptions
+        str, stripe.params.PriceUpdateParamsCurrencyOptions
     ] = {
         source_currency: {
             'unit_amount': format_amount_for_stripe(
@@ -211,7 +211,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
             'unit_amount': format_amount_for_stripe(resolved, currency),
         }
 
-    stripe_client.prices.update(
+    stripe_client.v1.prices.update(
         price_id,
         {'currency_options': currency_options},
     )
@@ -269,11 +269,14 @@ def create_checkout_session(
         updated_line_items.append({**line_item, 'price_data': price_data})
 
     if add_metadata:
+        metadata = kwargs.get('metadata', {})
+        if isinstance(metadata, stripe.StripeObject):
+            metadata = metadata.to_dict()
         kwargs['metadata'] = {
-            **kwargs.get('metadata', {}),
+            **metadata,
             'fairx_source_country': source_country,
             'fairx_transaction_country': transaction_country,
         }
     kwargs['line_items'] = updated_line_items
 
-    return stripe_client.checkout.sessions.create(kwargs)
+    return stripe_client.v1.checkout.sessions.create(kwargs)

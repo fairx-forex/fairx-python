@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from math import isfinite
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
 from niquests import HTTPError
@@ -532,6 +532,8 @@ if TYPE_CHECKING:
     import stripe
 
     from niquests import Response
+    from stripe.params import PriceUpdateParamsCurrencyOptions
+    from stripe.params.checkout import SessionCreateParamsLineItem
 
     from fairx.client import Client
     from fairx.models import ProductMapping
@@ -562,7 +564,7 @@ class PricingProvider(Protocol):
     def checkout(
         self,
         priced_items: list[tuple[CheckoutItem, PriceRecommendation]],
-        options: dict[str, Any],
+        options: CheckoutCreateParams,
     ) -> object:
         """Create a provider checkout priced by the recommendations."""
 
@@ -588,11 +590,13 @@ class StripeOptimAdapter:
         provider_price_id: str,
     ) -> None:
         """Update a Stripe price's currency options from recommendations."""
-        stripe_currency_options = {
+        stripe_currency_options: dict[
+            str, PriceUpdateParamsCurrencyOptions
+        ] = {
             option.currency: {'unit_amount': option.stripe_unit_amount}
             for option in currency_options
         }
-        self._stripe_client.prices.update(
+        self._stripe_client.v1.prices.update(
             provider_price_id,
             {'currency_options': stripe_currency_options},
         )
@@ -600,7 +604,7 @@ class StripeOptimAdapter:
     def checkout(
         self,
         priced_items: list[tuple[CheckoutItem, PriceRecommendation]],
-        options: dict[str, Any],
+        options: CheckoutCreateParams,
     ) -> stripe.checkout.Session:
         """Create a Stripe checkout session priced by FairX."""
         from fairx.stripe import (  # noqa: PLC0415
@@ -608,7 +612,7 @@ class StripeOptimAdapter:
             format_amount_for_stripe,
         )
 
-        line_items = []
+        line_items: list[SessionCreateParamsLineItem] = []
         for item, recommendation in priced_items:
             currency = country_to_currency_code(recommendation.country_code)
             unit_amount = format_amount_for_stripe(
@@ -625,7 +629,7 @@ class StripeOptimAdapter:
                 }
             )
 
-        return self._stripe_client.checkout.sessions.create(
+        return self._stripe_client.v1.checkout.sessions.create(
             {**options, 'line_items': line_items}
         )
 
@@ -884,7 +888,7 @@ def stripe_create_checkout_session(
             (item, recommendations[item.fairx_product_id])
             for item in cart.items
         ],
-        dict(kwargs),
+        kwargs,
     )
 
 
@@ -899,6 +903,6 @@ def create_product_from_stripe(
     from fairx.stripe import get_stripe_client  # noqa: PLC0415
 
     stripe_client = get_stripe_client(client.settings.stripe_api_key)
-    stripe_product = stripe_client.products.retrieve(stripe_product_id)
+    stripe_product = stripe_client.v1.products.retrieve(stripe_product_id)
     name = product_name if product_name is not None else stripe_product.name
     return client.optim_create_product(name, product_category)

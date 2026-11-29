@@ -1729,6 +1729,7 @@ class TestOptimOnboarding:
 
         class FakeStripeClient:
             def __init__(self, *_: object, **__: object) -> None:
+                self.v1 = self
                 self.products = FakeStripeProductsService()
 
         stripe_client = FakeStripeClient()
