@@ -367,12 +367,19 @@ from fairx import ProductMapping, build_checkout_cart
 mapping = ProductMapping(stripe_to_fairx={'prod_ABC': '<fairx-product-id>'})
 cart = build_checkout_cart('DEU', ['prod_ABC', 'prod_ABC'], mapping)
 
+# Use an attempt ID stored with the order before the first request.
 session = client.optim_stripe_create_checkout_session(
     cart,
     mode='payment',
+    idempotency_key=checkout_attempt_id,
     success_url='https://example.com/success',
 )
 ```
+
+Both checkout helpers accept an optional `idempotency_key`. Reuse the order's
+attempt ID when retrying after a timeout. Stripe requires the same session
+parameters for that key, including the computed prices. If a price has changed,
+reconcile the original attempt before starting another checkout with a new key.
 
 A cart holds 1 to 100 items, the Stripe limit for `payment` mode. The SDK reads the current recommendation for each distinct FairX product (one request each) and creates the session only after all of them succeed. A Stripe product missing from the mapping raises `OptimInvalidCheckoutError`. A missing recommendation raises `OptimRecommendationNotFoundError` and no session is created. Only `mode='payment'` is supported.
 

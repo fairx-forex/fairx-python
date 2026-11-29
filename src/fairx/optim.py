@@ -610,6 +610,7 @@ class StripeOptimAdapter:
         from fairx.stripe import (  # noqa: PLC0415
             country_to_currency_code,
             format_amount_for_stripe,
+            submit_checkout_session,
         )
 
         line_items: list[SessionCreateParamsLineItem] = []
@@ -629,8 +630,8 @@ class StripeOptimAdapter:
                 }
             )
 
-        return self._stripe_client.v1.checkout.sessions.create(
-            {**options, 'line_items': line_items}
+        return submit_checkout_session(
+            self._stripe_client, {**options, 'line_items': line_items}
         )
 
 

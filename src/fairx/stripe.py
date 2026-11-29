@@ -220,6 +220,22 @@ def update_multicurrency_prices(  # noqa: PLR0913
 CheckoutCreateParams = stripe.params.checkout.SessionCreateParams
 
 
+def submit_checkout_session(
+    stripe_client: stripe.StripeClient, params: CheckoutCreateParams
+) -> stripe.checkout.Session:
+    """Create a session with the caller's retry key in the request header."""
+    payload = params.copy()
+    key = payload.pop('idempotency_key', None)
+    if key is None:
+        return stripe_client.v1.checkout.sessions.create(payload)
+    if not key:
+        msg = 'A checkout idempotency key must be non-empty'
+        raise ValueError(msg)
+    return stripe_client.v1.checkout.sessions.create(
+        payload, options={'idempotency_key': key}
+    )
+
+
 def create_checkout_session(
     *,
     client: Client,
@@ -260,6 +276,7 @@ def create_checkout_session(
             unit_amount,
         ).raw_value
 
+        price_data = price_data.copy()
         price_data['currency'] = country_to_currency_code(transaction_country)
         price_data['unit_amount'] = format_amount_for_stripe(
             transaction_amount,
@@ -279,4 +296,4 @@ def create_checkout_session(
         }
     kwargs['line_items'] = updated_line_items
 
-    return stripe_client.v1.checkout.sessions.create(kwargs)
+    return submit_checkout_session(stripe_client, kwargs)
