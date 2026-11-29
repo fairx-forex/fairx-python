@@ -518,9 +518,10 @@ def get_recommendations_for_countries(
     country_codes: list[str],
 ) -> dict[str, PriceRecommendation]:
     """Retrieve the current recommendation for each country code."""
+    countries = dict.fromkeys(_country_code(code) for code in country_codes)
     return {
         country_code: client.optim_get_recommendation(product_id, country_code)
-        for country_code in dict.fromkeys(country_codes)
+        for country_code in countries
     }
 
 

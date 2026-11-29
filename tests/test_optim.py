@@ -424,7 +424,7 @@ class TestOptimRecommendations:
         )
 
         recommendations = client.optim_get_recommendations_for_countries(
-            PRODUCT_ID, ['USA', 'DEU', 'USA']
+            PRODUCT_ID, ['usa', 'deu', 'USA', 'DEU']
         )
 
         assert requested == ['USA', 'DEU']
