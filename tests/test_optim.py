@@ -826,6 +826,65 @@ class TestOptimErrorMapping:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ('country', 'currency', 'price', 'encoded'),
+    [('ISL', 'isk', 5.25, 500), ('UGA', 'ugx', 5.5, 600)],
+)
+def test_whole_unit_stripe_price_through_checkout_and_publication(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    capture_stripe_checkout_create_calls: list,
+    capture_stripe_modify_calls: list,
+    country: str,
+    currency: str,
+    price: float,
+    encoded: int,
+) -> None:
+    recommendation = PriceRecommendation.model_validate(
+        {
+            **RECOMMENDATION_DEU,
+            'country_code': country,
+            'price_recommendation': price,
+        }
+    )
+    monkeypatch.setattr(
+        client, 'optim_get_recommendation', lambda *_: recommendation
+    )
+    cart = CheckoutCart(
+        country_code=country,
+        items=(
+            CheckoutItem(
+                stripe_product_id='prod_a', fairx_product_id=PRODUCT_ID
+            ),
+        ),
+    )
+    client.optim_stripe_create_checkout_session(cart, mode='payment')
+    data = capture_stripe_checkout_create_calls[0]['line_items'][0][
+        'price_data'
+    ]
+    assert (data['currency'], data['unit_amount']) == (currency, encoded)
+
+    candidates = client.optim_preview_stripe_prices([recommendation])
+    assert candidates[0].stripe_unit_amount == encoded
+    record = MagicMock()
+    monkeypatch.setattr(
+        client, 'optim_list_historical_prices', lambda *_, **__: []
+    )
+    monkeypatch.setattr(client, 'optim_create_historical_price', record)
+    client.optim_apply_stripe_prices('price_a', candidates)
+    assert capture_stripe_modify_calls[0]['currency_options'][currency] == {
+        'unit_amount': encoded,
+    }
+    assert record.call_args.args[:3] == (PRODUCT_ID, encoded / 100, country)
+
+    stale = candidates[0].model_copy(update={'stripe_unit_amount': 525})
+    with pytest.raises(
+        exceptions.OptimInvalidPriceError, match='multiples of 100'
+    ):
+        client.optim_apply_stripe_prices('price_a', [stale])
+    assert len(capture_stripe_modify_calls) == 1
+
+
 class TestFairxOptimPriceRecoForStripePreview:
     def test_preview_returns_stripe_currency_option_previews(
         self,

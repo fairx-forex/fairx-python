@@ -115,11 +115,18 @@ def resolve_amounts(
     raise ValueError(msg)
 
 
+def stripe_charge_increment(currency: str) -> int:
+    """Stripe encodes whole ISK and UGX charges in hundredths of a unit."""
+    return 100 if currency.lower() in {'isk', 'ugx'} else 1
+
+
 def format_amount_for_stripe(amount: float, currency: str) -> int:
     """Convert a raw conversion amount to Stripe's smallest currency unit."""
     exponent = CURRENCY_EXPONENTS.get(currency.lower(), 2)
     scaled = Decimal(str(amount)) * (Decimal(10) ** exponent)
-    return int(scaled.to_integral_value(rounding=ROUND_HALF_UP))
+    increment = stripe_charge_increment(currency)
+    steps = (scaled / increment).to_integral_value(rounding=ROUND_HALF_UP)
+    return int(steps) * increment
 
 
 def parse_amount_from_stripe(

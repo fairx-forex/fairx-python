@@ -693,6 +693,8 @@ def apply_stripe_prices(
     percent_assigned_variant: float = 100.0,
 ) -> list[HistoricalPricePoint]:
     """Apply approved Stripe prices, then record them in FairX history."""
+    from fairx.stripe import stripe_charge_increment  # noqa: PLC0415
+
     currencies = [candidate.currency for candidate in approved_candidates]
     if not approved_candidates or len(currencies) != len(set(currencies)):
         msg = 'Pass at least one candidate with unique currencies'
@@ -715,6 +717,13 @@ def apply_stripe_prices(
 
     recorded_countries: set[str] = set()
     for candidate in approved_candidates:
+        increment = stripe_charge_increment(candidate.currency)
+        if candidate.stripe_unit_amount % increment:
+            msg = (
+                f'Stripe requires {candidate.currency.upper()} unit amounts '
+                f'to be multiples of {increment}; preview the price again'
+            )
+            raise exceptions.OptimInvalidPriceError(msg)
         if not candidate.countries:
             msg = 'Each candidate must include at least one country'
             raise ValueError(msg)
