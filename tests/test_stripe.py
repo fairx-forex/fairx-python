@@ -705,14 +705,17 @@ class TestCheckoutSuccessScenarios:
         assert line_items[1]['price_data']['currency'] == 'cad'
         assert line_items[1]['price_data']['unit_amount'] == 272306
 
-    def test_checkout_preserves_caller_metadata_without_injecting_fields(
+    @pytest.mark.parametrize('enabled', [True, False])
+    def test_checkout_consumes_metadata_option(
         self,
+        *,
+        enabled: bool,
         mock_fairx_api: niquests_mock.MockRouter,
         capture_stripe_checkout_create_calls: list[dict[str, object]],
     ) -> None:
-        """The SDK should not add FairX-specific Stripe metadata."""
-        create_checkout_session(
-            client=self.client,
+        metadata = {'order_id': 'ord_123'}
+        self.client.stripe_create_checkout_session(
+            add_metadata=enabled,
             source_country='USA',
             transaction_country='DEU',
             line_items=[
@@ -724,14 +727,21 @@ class TestCheckoutSuccessScenarios:
                     'quantity': 1,
                 }
             ],
-            metadata={'order_id': 'ord_123'},
+            metadata=metadata,
             mode='payment',
             success_url='https://example.com/success',
             cancel_url='https://example.com/cancel',
         )
 
         payload = capture_stripe_checkout_create_calls[0]
-        assert payload['metadata'] == {'order_id': 'ord_123'}
+        expected = dict(metadata)
+        if enabled:
+            expected.update(
+                fairx_source_country='USA', fairx_transaction_country='DEU'
+            )
+        assert 'add_metadata' not in payload
+        assert payload['metadata'] == expected
+        assert metadata == {'order_id': 'ord_123'}
 
 
 class TestCheckoutStripeErrorHandling:
