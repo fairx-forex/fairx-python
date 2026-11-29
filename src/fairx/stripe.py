@@ -115,11 +115,18 @@ def resolve_amounts(
     raise ValueError(msg)
 
 
+def stripe_charge_increment(currency: str) -> int:
+    """Stripe encodes whole ISK and UGX charges in hundredths of a unit."""
+    return 100 if currency.lower() in {'isk', 'ugx'} else 1
+
+
 def format_amount_for_stripe(amount: float, currency: str) -> int:
     """Convert a raw conversion amount to Stripe's smallest currency unit."""
     exponent = CURRENCY_EXPONENTS.get(currency.lower(), 2)
     scaled = Decimal(str(amount)) * (Decimal(10) ** exponent)
-    return int(scaled.to_integral_value(rounding=ROUND_HALF_UP))
+    increment = stripe_charge_increment(currency)
+    steps = (scaled / increment).to_integral_value(rounding=ROUND_HALF_UP)
+    return int(steps) * increment
 
 
 def parse_amount_from_stripe(
@@ -152,7 +159,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
     source_currency = country_to_currency_code(source_country)
 
     currency_options: dict[
-        str, stripe.params.PriceCreateParamsCurrencyOptions
+        str, stripe.params.PriceUpdateParamsCurrencyOptions
     ] = {
         source_currency: {
             'unit_amount': format_amount_for_stripe(
@@ -204,7 +211,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
             'unit_amount': format_amount_for_stripe(resolved, currency),
         }
 
-    stripe_client.prices.update(
+    stripe_client.v1.prices.update(
         price_id,
         {'currency_options': currency_options},
     )
@@ -213,11 +220,28 @@ def update_multicurrency_prices(  # noqa: PLR0913
 CheckoutCreateParams = stripe.params.checkout.SessionCreateParams
 
 
+def submit_checkout_session(
+    stripe_client: stripe.StripeClient, params: CheckoutCreateParams
+) -> stripe.checkout.Session:
+    """Create a session with the caller's retry key in the request header."""
+    payload = params.copy()
+    key = payload.pop('idempotency_key', None)
+    if key is None:
+        return stripe_client.v1.checkout.sessions.create(payload)
+    if not key:
+        msg = 'A checkout idempotency key must be non-empty'
+        raise ValueError(msg)
+    return stripe_client.v1.checkout.sessions.create(
+        payload, options={'idempotency_key': key}
+    )
+
+
 def create_checkout_session(
     *,
     client: Client,
     source_country: str,
     transaction_country: str,
+    add_metadata: bool = False,
     **kwargs: Unpack[CheckoutCreateParams],
 ) -> stripe.checkout.Session:
     """
@@ -252,6 +276,7 @@ def create_checkout_session(
             unit_amount,
         ).raw_value
 
+        price_data = price_data.copy()
         price_data['currency'] = country_to_currency_code(transaction_country)
         price_data['unit_amount'] = format_amount_for_stripe(
             transaction_amount,
@@ -260,6 +285,15 @@ def create_checkout_session(
 
         updated_line_items.append({**line_item, 'price_data': price_data})
 
+    if add_metadata:
+        metadata = kwargs.get('metadata', {})
+        if isinstance(metadata, stripe.StripeObject):
+            metadata = metadata.to_dict()
+        kwargs['metadata'] = {
+            **metadata,
+            'fairx_source_country': source_country,
+            'fairx_transaction_country': transaction_country,
+        }
     kwargs['line_items'] = updated_line_items
 
-    return stripe_client.checkout.sessions.create(kwargs)
+    return submit_checkout_session(stripe_client, kwargs)

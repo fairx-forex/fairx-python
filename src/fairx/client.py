@@ -311,6 +311,8 @@ class Client:
             self,
             source_country: str,
             transaction_country: str,
+            *,
+            add_metadata: bool = False,
             **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
         ) -> None:
             """Self wrapper for stripe create_checkout_session"""
@@ -318,6 +320,7 @@ class Client:
                 client=self,
                 source_country=source_country,
                 transaction_country=transaction_country,
+                add_metadata=add_metadata,
                 **kwargs,
             )
 

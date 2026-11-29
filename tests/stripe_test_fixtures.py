@@ -31,6 +31,7 @@ def configure_stripe_sdk(
         """Minimal Stripe client used by unit tests."""
 
         def __init__(self, *_: object, **__: object) -> None:
+            self.v1 = self
             self.prices = FakeStripePricesService()
             self.checkout = type(
                 'FakeStripeCheckoutService',
