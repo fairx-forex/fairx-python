@@ -338,6 +338,13 @@ The call above sets `usd` to `$29.99`, then derives fair prices for `eur`, `jpy`
 
 ### Staged Optim recommendations
 
+For `optim_create_product_from_stripe`, pass the name and category from your
+own catalogue, including the required `product_name` keyword. The SDK checks
+that your Stripe credentials can read the product, then sends only those two
+catalogue fields to FairX. For checkout, use a country your customer supplied
+to your store. Keep Stripe payment details and Stripe-generated risk data
+out of FairX requests. [Stripe Services Agreement](https://stripe.com/legal/ssa)
+
 Optim recommendation publication is deliberately split into separate calls. Your backend can retain the recommendations and candidates, present them for review, and pass only the approved candidates to Stripe:
 
 ```python

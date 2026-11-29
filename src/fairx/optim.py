@@ -929,12 +929,11 @@ def create_product_from_stripe(
     stripe_product_id: str,
     product_category: str,
     *,
-    product_name: str | None = None,
+    product_name: str,
 ) -> OptimProduct:
-    """Register a Stripe product in FairX Optim."""
+    """Verify the Stripe product and register merchant-supplied details."""
     from fairx.stripe import get_stripe_client  # noqa: PLC0415
 
     stripe_client = get_stripe_client(client.settings.stripe_api_key)
-    stripe_product = stripe_client.v1.products.retrieve(stripe_product_id)
-    name = product_name if product_name is not None else stripe_product.name
-    return client.optim_create_product(name, product_category)
+    stripe_client.v1.products.retrieve(stripe_product_id)
+    return client.optim_create_product(product_name, product_category)

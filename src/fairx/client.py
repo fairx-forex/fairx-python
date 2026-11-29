@@ -405,9 +405,9 @@ class Client:
             stripe_product_id: str,
             product_category: str,
             *,
-            product_name: str | None = None,
+            product_name: str,
         ) -> OptimProduct:
-            """Create an Optim product from a Stripe product."""
+            """Register a verified Stripe product with your catalogue name."""
             return optim.create_product_from_stripe(
                 client=self,
                 stripe_product_id=stripe_product_id,

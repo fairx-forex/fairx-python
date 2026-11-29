@@ -35,7 +35,6 @@ from tests.optim_test_fixtures import (
     CUSTOMER_ID,
     HISTORICAL_PRICE_DATA,
     PRICE_ID,
-    PRODUCT_DATA,
     PRODUCT_ID,
     RECOMMENDATION_DEU,
     RECOMMENDATION_USA,
@@ -1749,67 +1748,41 @@ class TestBuildCheckoutCart:
 
 
 class TestOptimOnboarding:
-    @pytest.fixture(autouse=True)
-    def extend_stripe_mock(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Extend FakeStripeClient with products.retrieve."""
-
-        class FakeStripeProductsService:
-            @staticmethod
-            def retrieve(stripe_product_id: str) -> MagicMock:
-                product = MagicMock()
-                product.name = 'Stripe Product Name'
-                return product
-
-        class FakeStripeClient:
-            def __init__(self, *_: object, **__: object) -> None:
-                self.v1 = self
-                self.products = FakeStripeProductsService()
-
-        stripe_client = FakeStripeClient()
+    def test_registers_only_merchant_catalogue_fields(
+        self,
+        client: Client,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        stripe_api = MagicMock()
+        stripe_api.v1.products.retrieve.return_value = object()
         monkeypatch.setattr(
-            stripe,
-            'StripeClient',
-            lambda *_, **__: stripe_client,
+            stripe, 'StripeClient', lambda *a, **kw: stripe_api
         )
+        create = MagicMock()
+        monkeypatch.setattr(client, 'optim_create_product', create)
 
-    def test_create_product_from_stripe_uses_stripe_name(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-        niquests_mock: niquests_mock_module.MockRouter,
-    ) -> None:
-        niquests_mock.post(f'{BASE}/v1/optim/products').respond(
-            json={'result': PRODUCT_DATA}, status_code=200
-        )
-        created_args: list = []
-        original = client.optim_create_product
-
-        def capture(*args: Any, **kwargs: Any) -> OptimProduct:
-            created_args.append((args, kwargs))
-            return original(*args, **kwargs)
-
-        monkeypatch.setattr(client, 'optim_create_product', capture)
-        client.optim_create_product_from_stripe('prod_test', 'SaaS')
-        assert created_args[0][0][0] == 'Stripe Product Name'
-
-    def test_create_product_from_stripe_respects_name_override(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-        niquests_mock: niquests_mock_module.MockRouter,
-    ) -> None:
-        niquests_mock.post(f'{BASE}/v1/optim/products').respond(
-            json={'result': PRODUCT_DATA}, status_code=200
-        )
-        created_args: list = []
-        original = client.optim_create_product
-
-        def capture(*args: Any, **kwargs: Any) -> OptimProduct:
-            created_args.append((args, kwargs))
-            return original(*args, **kwargs)
-
-        monkeypatch.setattr(client, 'optim_create_product', capture)
         client.optim_create_product_from_stripe(
-            'prod_test', 'SaaS', product_name='My Override'
+            'prod_test', 'SaaS', product_name='Merchant catalogue name'
         )
-        assert created_args[0][0][0] == 'My Override'
+        stripe_api.v1.products.retrieve.assert_called_once_with('prod_test')
+        create.assert_called_once_with('Merchant catalogue name', 'SaaS')
+
+    def test_failed_stripe_lookup_does_not_register_product(
+        self,
+        client: Client,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        stripe_api = MagicMock()
+        stripe_api.v1.products.retrieve.side_effect = stripe.PermissionError(
+            'Account cannot read the product'
+        )
+        monkeypatch.setattr(
+            stripe, 'StripeClient', lambda *a, **kw: stripe_api
+        )
+        create = MagicMock()
+        monkeypatch.setattr(client, 'optim_create_product', create)
+        with pytest.raises(stripe.PermissionError):
+            client.optim_create_product_from_stripe(
+                'prod_test', 'SaaS', product_name='Merchant catalogue name'
+            )
+        create.assert_not_called()
