@@ -1315,6 +1315,30 @@ class TestOptimApplyStripePrices:
         assert capture_stripe_modify_calls == []
         history.assert_not_called()
 
+    @pytest.mark.parametrize(
+        'product_id',
+        [
+            '11111111-1111-1111-1111-111111111111',
+            '11111111-1111-9111-8111-111111111111',
+        ],
+    )
+    def test_invalid_uuid_cannot_publish(
+        self,
+        client: Client,
+        product_id: str,
+        capture_stripe_modify_calls: list,
+    ) -> None:
+        candidate = StripeCurrencyOptionCandidate(
+            product_id=product_id,
+            currency='eur',
+            countries=['DEU'],
+            recommended_price=25,
+            stripe_unit_amount=2500,
+        )
+        with pytest.raises(exceptions.OptimValidationError, match='UUID'):
+            client.optim_apply_stripe_prices('price_test', [candidate])
+        assert capture_stripe_modify_calls == []
+
     def test_apply_normalises_restored_candidate(
         self,
         client: Client,

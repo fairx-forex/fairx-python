@@ -29,6 +29,7 @@ OPTIM_MIN_PERCENT_ASSIGNED_VARIANT = 0.0
 OPTIM_MAX_PERCENT_ASSIGNED_VARIANT = 100.0
 OPTIM_MAX_PER_PAGE = 100
 COUNTRY_CODE_LENGTH = 3
+UUID_MAX_INT = (1 << 128) - 1
 HTTP_STATUS_BAD_REQUEST = 400
 HTTP_STATUS_SERVICE_UNAVAILABLE = 503
 HTTP_STATUS_UNAUTHORIZED = 401
@@ -92,11 +93,17 @@ def _product_path(product_id: str) -> str:
 
 
 def _uuid_segment(value: str) -> str:
+    msg = f'Expected an Optim UUID, got {value!r}'
     try:
-        return str(UUID(value))
+        parsed = UUID(value)
     except (AttributeError, TypeError, ValueError) as error:
-        msg = f'Expected an Optim UUID, got {value!r}'
         raise exceptions.OptimValidationError(msg) from error
+    # FairX accepts RFC 9562 versions 1-8 and the Nil and Max UUIDs.
+    if parsed.int not in (0, UUID_MAX_INT) and parsed.version not in range(
+        1, 9
+    ):
+        raise exceptions.OptimValidationError(msg)
+    return str(parsed)
 
 
 def _historical_price_path(product_id: str, price_id: str) -> str:
