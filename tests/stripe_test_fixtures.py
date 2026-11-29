@@ -17,6 +17,18 @@ def configure_stripe_sdk(
         """Route client-based price updates through the legacy test seam."""
 
         @staticmethod
+        def retrieve(price_id: str) -> stripe.Price:
+            return stripe.Price.construct_from(
+                {
+                    'id': price_id,
+                    'currency': 'gbp',
+                    'unit_amount': 2000,
+                    'unit_amount_decimal': '2000',
+                },
+                'sk_test',
+            )
+
+        @staticmethod
         def update(price_id: str, params: dict[str, Any]) -> object:
             return stripe.Price.modify(price_id, **params)
 

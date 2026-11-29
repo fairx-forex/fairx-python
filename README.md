@@ -364,6 +364,12 @@ client.optim_apply_stripe_prices(
 )
 ```
 
+Optim reads the Stripe Price before publishing a batch. If its approved
+default-currency amount differs, `OptimPriceReplacementRequiredError` is
+raised before either service is updated. Create a replacement Price and
+switch to its ID when you are ready. A matching default amount is included
+in FairX history. Stripe receives only the additional currency options.
+
 Each confirmed publication records the approved charge for each country at
 the time Stripe confirmed it. Two releases can set the same price. Recording
 both preserves their order if an intervening price reaches FairX late.

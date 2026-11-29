@@ -157,6 +157,10 @@ class OptimInvalidPriceError(OptimValidationError):
     """Exception raised for invalid Optim price input"""
 
 
+class OptimPriceReplacementRequiredError(OptimInvalidPriceError):
+    """The requested base amount requires a new Stripe Price."""
+
+
 class OptimInvalidPercentAssignedVariantError(OptimValidationError):
     """Exception raised for invalid percent_assigned_variant input"""
 

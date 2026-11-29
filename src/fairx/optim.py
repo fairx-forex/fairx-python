@@ -599,16 +599,32 @@ class StripeOptimAdapter:
         provider_price_id: str,
     ) -> None:
         """Update a Stripe price's currency options from recommendations."""
+        prices = self._stripe_client.v1.prices
+        current = prices.retrieve(provider_price_id)
         stripe_currency_options: dict[
             str, PriceUpdateParamsCurrencyOptions
-        ] = {
-            option.currency: {'unit_amount': option.stripe_unit_amount}
-            for option in currency_options
-        }
-        self._stripe_client.v1.prices.update(
-            provider_price_id,
-            {'currency_options': stripe_currency_options},
-        )
+        ] = {}
+        for option in currency_options:
+            if option.currency == current.currency:
+                amount = current.unit_amount_decimal
+                if amount is None:
+                    amount = current.unit_amount
+                if amount != option.stripe_unit_amount:
+                    msg = (
+                        f'Create a replacement Stripe Price to change the '
+                        f'default {current.currency.upper()} amount on '
+                        f'{provider_price_id}.'
+                    )
+                    raise exceptions.OptimPriceReplacementRequiredError(msg)
+            else:
+                stripe_currency_options[option.currency] = {
+                    'unit_amount': option.stripe_unit_amount
+                }
+        if stripe_currency_options:
+            prices.update(
+                provider_price_id,
+                {'currency_options': stripe_currency_options},
+            )
 
     def checkout(
         self,
