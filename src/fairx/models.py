@@ -6,6 +6,7 @@ from types import MappingProxyType
 from typing import Generic, Literal, TypeVar
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -131,6 +132,26 @@ class StripeCurrencyOptionCandidate(BaseModel):
 
 
 StripeCurrencyOptionPreview = StripeCurrencyOptionCandidate
+
+
+class PublishedCountryPrice(BaseModel):
+    """The approved charge expressed in the country's major currency unit."""
+
+    model_config = ConfigDict(frozen=True)
+
+    country_code: str = Field(pattern=r'^[A-Z]{3}$')
+    price: float = Field(ge=0, allow_inf_nan=False)
+
+
+class OptimPricePublication(BaseModel):
+    """The FairX observations due after a confirmed Stripe price update."""
+
+    model_config = ConfigDict(frozen=True)
+
+    product_id: str
+    published_at: AwareDatetime
+    percent_assigned_variant: float = Field(ge=0, le=100)
+    prices: tuple[PublishedCountryPrice, ...] = Field(min_length=1)
 
 
 class CheckoutItem(BaseModel):

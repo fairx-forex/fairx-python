@@ -23,6 +23,7 @@ from fairx.models import (
     CheckoutCart,
     CheckoutItem,
     HistoricalPricePoint,
+    OptimPricePublication,
     OptimProduct,
     PriceRecommendation,
     ProductMapping,
@@ -1072,60 +1073,6 @@ class TestOptimApplyStripePrices:
             for _, kwargs in calls
         )
 
-    def test_apply_skips_matching_historical_price_from_same_day(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-        capture_stripe_modify_calls: list,
-    ) -> None:
-        existing = HistoricalPricePoint.model_validate(
-            {
-                **HISTORICAL_PRICE_DATA,
-                'country_code': 'DEU',
-                'price': 25.0,
-                'start_date': datetime.now(timezone.utc)
-                .replace(hour=0, minute=0, second=0, microsecond=0)
-                .isoformat(),
-            }
-        )
-        list_calls: list[dict[str, object]] = []
-
-        def list_history(
-            product_id: str,
-            **kwargs: object,
-        ) -> list[HistoricalPricePoint]:
-            list_calls.append(kwargs)
-            return [existing]
-
-        def unexpected_create(*args: object, **kwargs: object) -> None:
-            pytest.fail('matching same-day history must not be created again')
-
-        monkeypatch.setattr(
-            client, 'optim_list_historical_prices', list_history
-        )
-        monkeypatch.setattr(
-            client, 'optim_create_historical_price', unexpected_create
-        )
-        candidates = client.optim_preview_stripe_prices(
-            [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
-        )
-
-        records = client.optim_apply_stripe_prices(
-            'price_test_123', candidates
-        )
-
-        assert capture_stripe_modify_calls
-        assert records == [existing]
-        assert list_calls == [
-            {
-                'page': 1,
-                'per_page': 1,
-                'country_code': 'DEU',
-                'order_by': 'start_date',
-                'order_by_direction': 'desc',
-            }
-        ]
-
     def test_same_day_reversal_creates_a_new_observation(
         self,
         client: Client,
@@ -1169,90 +1116,67 @@ class TestOptimApplyStripePrices:
         record.assert_called_once()
         assert record.call_args.args[:3] == (PRODUCT_ID, 25, 'DEU')
 
-    def test_apply_skips_matching_price_within_window_across_midnight(
+    @pytest.mark.parametrize('write_committed', [False, True])
+    def test_resume_partial_publication_after_a_newer_price(
         self,
         client: Client,
         monkeypatch: pytest.MonkeyPatch,
         capture_stripe_modify_calls: list,
+        *,
+        write_committed: bool,
     ) -> None:
-        fixed_now = datetime(2026, 1, 2, 0, 2, tzinfo=timezone.utc)
-        datetime_mock = MagicMock()
-        datetime_mock.now.return_value = fixed_now
-        monkeypatch.setattr(optim, 'datetime', datetime_mock)
-        existing = HistoricalPricePoint.model_validate(
-            {
-                **HISTORICAL_PRICE_DATA,
-                'country_code': 'DEU',
-                'price': 25.0,
-                'start_date': (fixed_now - timedelta(minutes=2)).isoformat(),
-            }
-        )
-        monkeypatch.setattr(
-            client,
-            'optim_list_historical_prices',
-            lambda *args, **kwargs: [existing],
-        )
-
-        def unexpected_create(*args: object, **kwargs: object) -> None:
-            pytest.fail('matching recent history must not be created again')
-
-        monkeypatch.setattr(
-            client, 'optim_create_historical_price', unexpected_create
-        )
-        candidates = client.optim_preview_stripe_prices(
-            [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
-        )
-
-        records = client.optim_apply_stripe_prices(
-            'price_test_123', candidates
-        )
-
-        assert capture_stripe_modify_calls
-        assert records == [existing]
-
-    def test_apply_retry_after_partial_history_failure_skips_existing_row(
-        self,
-        client: Client,
-        monkeypatch: pytest.MonkeyPatch,
-        capture_stripe_modify_calls: list,
-    ) -> None:
-        history_by_country: dict[str, list[HistoricalPricePoint]] = {}
-        create_calls: list[str] = []
-        fail_fra_once = True
+        prices: list[HistoricalPricePoint] = []
+        start = datetime(2026, 1, 1, 23, 58, tzinfo=timezone.utc)
+        clock = MagicMock()
+        clock.now.side_effect = [
+            start + timedelta(minutes=i) for i in range(3)
+        ]
+        monkeypatch.setattr(optim, 'datetime', clock)
 
         def list_history(
             product_id: str,
+            *,
+            country_code: str,
+            page: int,
+            per_page: int,
             **kwargs: object,
         ) -> list[HistoricalPricePoint]:
-            return history_by_country.get(str(kwargs['country_code']), [])
+            rows = sorted(
+                (p for p in prices if p.country_code == country_code),
+                key=lambda p: p.start_date,
+                reverse=True,
+            )
+            return rows[(page - 1) * per_page : page * per_page]
+
+        attempts = []
 
         def create_history(
             product_id: str,
             price: float,
             country_code: str,
-            start_date: datetime | str,
+            start_date: datetime,
             percent_assigned_variant: float,
-            **kwargs: object,
         ) -> HistoricalPricePoint:
-            nonlocal fail_fra_once
-            create_calls.append(country_code)
-            if country_code == 'FRA' and fail_fra_once:
-                fail_fra_once = False
-                msg = 'history write failed'
-                raise RuntimeError(msg)
             point = HistoricalPricePoint.model_validate(
                 {
                     **HISTORICAL_PRICE_DATA,
+                    'product_id': product_id,
                     'country_code': country_code,
                     'price': price,
-                    'start_date': (
-                        start_date.isoformat()
-                        if isinstance(start_date, datetime)
-                        else start_date
-                    ),
+                    'start_date': start_date,
+                    'percent_assigned_variant': percent_assigned_variant,
                 }
             )
-            history_by_country.setdefault(country_code, []).append(point)
+            lost = (price, country_code) == (
+                25,
+                'FRA',
+            ) and point not in attempts
+            attempts.append(point)
+            if not lost or write_committed:
+                prices.append(point)
+            if lost:
+                msg = 'Lost history response'
+                raise TimeoutError(msg)
             return point
 
         monkeypatch.setattr(
@@ -1261,32 +1185,75 @@ class TestOptimApplyStripePrices:
         monkeypatch.setattr(
             client, 'optim_create_historical_price', create_history
         )
-        candidates = client.optim_preview_stripe_prices(
-            [
-                PriceRecommendation.model_validate(RECOMMENDATION_DEU),
-                PriceRecommendation.model_validate(
-                    {
-                        **RECOMMENDATION_DEU,
-                        'country_code': 'FRA',
-                        'price_recommendation': 30.0,
-                    }
-                ),
+        initial = StripeCurrencyOptionCandidate(
+            product_id=PRODUCT_ID,
+            currency='eur',
+            countries=['DEU', 'FRA'],
+            recommended_price=30,
+            stripe_unit_amount=3000,
+        )
+        reduced = initial.model_copy(
+            update={'recommended_price': 25, 'stripe_unit_amount': 2500}
+        )
+
+        # The second €30 must remain visible even if the intervening €25
+        # POST failed before the server committed it.
+        client.optim_apply_stripe_prices('price_test', [initial])
+        with pytest.raises(exceptions.OptimPublicationHistoryError) as error:
+            client.optim_apply_stripe_prices('price_test', [reduced])
+        assert isinstance(error.value.__cause__, TimeoutError)
+        saved = error.value.publication.model_dump_json()
+        client.optim_apply_stripe_prices('price_test', [initial])
+        publication = OptimPricePublication.model_validate_json(saved)
+        recorded = client.optim_record_published_prices(publication)
+        assert client.optim_record_published_prices(publication) == recorded
+        assert [p.country_code for p in recorded] == ['DEU', 'FRA']
+        for country in ('DEU', 'FRA'):
+            assert sorted(
+                (p.start_date, p.price)
+                for p in prices
+                if p.country_code == country
+            ) == [
+                (start + timedelta(minutes=i), price)
+                for i, price in enumerate((30, 25, 30))
             ]
+        assert [
+            call['currency_options']['eur']['unit_amount']
+            for call in capture_stripe_modify_calls
+        ] == [3000, 2500, 3000]
+        assert len(attempts) == (6 if write_committed else 7)
+
+    def test_receipt_reconciles_beyond_first_history_page(
+        self,
+        client: Client,
+        monkeypatch: pytest.MonkeyPatch,
+        capture_stripe_modify_calls: list,
+    ) -> None:
+        candidates = client.optim_preview_stripe_prices(
+            [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
         )
-
-        with pytest.raises(RuntimeError, match='history write failed'):
-            client.optim_apply_stripe_prices('price_test_123', candidates)
-
-        assert [point.country_code for point in history_by_country['DEU']] == [
-            'DEU'
-        ]
-        records = client.optim_apply_stripe_prices(
-            'price_test_123', candidates
+        publication = client.optim_publish_stripe_prices(
+            'price_test', candidates
         )
-
-        assert [record.country_code for record in records] == ['DEU', 'FRA']
-        assert create_calls == ['DEU', 'FRA', 'FRA']
-        assert len(capture_stripe_modify_calls) == 2
+        existing = HistoricalPricePoint.model_validate(
+            {
+                **HISTORICAL_PRICE_DATA,
+                'country_code': 'DEU',
+                'price': 25,
+                'start_date': publication.published_at,
+            }
+        )
+        newer = existing.model_copy(
+            update={'start_date': existing.start_date + timedelta(days=1)}
+        )
+        lookup = MagicMock(side_effect=[[newer], [newer] * 100, [existing]])
+        monkeypatch.setattr(client, 'optim_list_historical_prices', lookup)
+        assert client.optim_record_published_prices(publication) == [existing]
+        assert [
+            (c.kwargs['page'], c.kwargs['per_page'])
+            for c in lookup.call_args_list
+        ] == [(1, 1), (1, 100), (2, 100)]
+        assert len(capture_stripe_modify_calls) == 1
 
     def test_stripe_failure_does_not_record_history(
         self,

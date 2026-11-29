@@ -1,5 +1,12 @@
 """Named exceptions"""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from fairx.models import OptimPricePublication
+
 
 class FairXError(Exception):
     """Base class for all FairX exceptions"""
@@ -120,6 +127,18 @@ class StripeUnitAmountMissingError(StripeInputError):
 
 class OptimError(FairXError):
     """Base class for Optim API exceptions"""
+
+
+class OptimPublicationHistoryError(OptimError):
+    """Stripe confirmed the update, but FairX history is incomplete."""
+
+    def __init__(self, publication: OptimPricePublication) -> None:
+        """Retain the receipt needed to retry the FairX history write."""
+        self.publication = publication
+        super().__init__(
+            'Stripe updated the price. Retry optim_record_published_prices '
+            'with the attached publication.'
+        )
 
 
 class OptimEntitlementRequiredError(OptimError, ExpiredApiKeyError):

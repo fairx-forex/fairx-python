@@ -17,6 +17,7 @@ from fairx.models import (
     ConvertResponse,
     CurrencyResolutionStrategy,
     HistoricalPricePoint,
+    OptimPricePublication,
     OptimProduct,
     PriceRecommendation,
     SameCurrencyPolicy,
@@ -305,6 +306,12 @@ class Client:
             self, product_id, country_codes
         )
 
+    def optim_record_published_prices(
+        self, publication: OptimPricePublication
+    ) -> list[HistoricalPricePoint]:
+        """Reconcile a saved publication with FairX history."""
+        return optim.record_published_prices(self, publication)
+
     if _has_stripe:
 
         def stripe_create_checkout_session(
@@ -350,6 +357,21 @@ class Client:
         ) -> list[StripeCurrencyOptionCandidate]:
             """Resolve caller-held recommendations into Stripe candidates."""
             return optim.preview_stripe_prices(recommendations)
+
+        def optim_publish_stripe_prices(
+            self,
+            stripe_price_id: str,
+            approved_candidates: list[StripeCurrencyOptionCandidate],
+            *,
+            percent_assigned_variant: float = 100.0,
+        ) -> OptimPricePublication:
+            """Update Stripe and return a receipt for the FairX history job."""
+            return optim.publish_stripe_prices(
+                self,
+                stripe_price_id,
+                approved_candidates,
+                percent_assigned_variant=percent_assigned_variant,
+            )
 
         def optim_apply_stripe_prices(
             self,

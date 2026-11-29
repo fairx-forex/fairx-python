@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from math import isfinite
 from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
@@ -18,8 +18,10 @@ from fairx.models import (
     CountryAmount,
     HistoricalPricePoint,
     OptimPage,
+    OptimPricePublication,
     OptimProduct,
     PriceRecommendation,
+    PublishedCountryPrice,
     StripeCurrencyOptionCandidate,
 )
 
@@ -27,7 +29,6 @@ OPTIM_MIN_PERCENT_ASSIGNED_VARIANT = 0.0
 OPTIM_MAX_PERCENT_ASSIGNED_VARIANT = 100.0
 OPTIM_MAX_PER_PAGE = 100
 COUNTRY_CODE_LENGTH = 3
-OPTIM_HISTORY_DUPLICATE_WINDOW = timedelta(minutes=5)
 HTTP_STATUS_BAD_REQUEST = 400
 HTTP_STATUS_SERVICE_UNAVAILABLE = 503
 HTTP_STATUS_UNAUTHORIZED = 401
@@ -752,90 +753,104 @@ def apply_stripe_prices(
     percent_assigned_variant: float = 100.0,
 ) -> list[HistoricalPricePoint]:
     """Apply approved Stripe prices, then record them in FairX history."""
-    _validate_percent_assigned_variant(percent_assigned_variant)
-    approved_candidates = _validated_candidates(approved_candidates)
-    StripeOptimAdapter(client.settings.stripe_api_key).apply(
-        approved_candidates, provider_price_id=stripe_price_id
-    )
-    return _record_published_prices(
+    publication = publish_stripe_prices(
         client,
-        approved_candidates[0].product_id,
+        stripe_price_id,
         approved_candidates,
         percent_assigned_variant=percent_assigned_variant,
     )
+    try:
+        return record_published_prices(client, publication)
+    except Exception as error:
+        raise exceptions.OptimPublicationHistoryError(publication) from error
 
 
-def _record_published_prices(
+def publish_stripe_prices(
     client: Client,
-    product_id: str,
+    stripe_price_id: str,
     approved_candidates: list[StripeCurrencyOptionCandidate],
     *,
     percent_assigned_variant: float = 100.0,
-) -> list[HistoricalPricePoint]:
-    """Record applied currency amounts for each selected country in FairX."""
+) -> OptimPricePublication:
+    """Publish once and capture the effective time for every country."""
     from fairx.stripe import parse_amount_from_stripe  # noqa: PLC0415
 
-    records = []
-    start_date = datetime.now(timezone.utc)
-    for candidate in approved_candidates:
+    _validate_percent_assigned_variant(percent_assigned_variant)
+    candidates = _validated_candidates(approved_candidates)
+    prices = []
+    for candidate in candidates:
         price = parse_amount_from_stripe(
             candidate.stripe_unit_amount, candidate.currency
         )
-        for country_code in candidate.countries:
-            existing = _find_recent_matching_historical_price(
-                client,
-                product_id,
-                price,
-                country_code,
-                percent_assigned_variant,
-                start_date,
+        prices.extend(
+            PublishedCountryPrice(country_code=code, price=price)
+            for code in candidate.countries
+        )
+    StripeOptimAdapter(client.settings.stripe_api_key).apply(
+        candidates, provider_price_id=stripe_price_id
+    )
+    return OptimPricePublication(
+        product_id=candidates[0].product_id,
+        published_at=datetime.now(timezone.utc),
+        percent_assigned_variant=percent_assigned_variant,
+        prices=tuple(prices),
+    )
+
+
+def record_published_prices(
+    client: Client, publication: OptimPricePublication
+) -> list[HistoricalPricePoint]:
+    """Record each country at the original publication time."""
+    records = []
+    for price in publication.prices:
+        existing = _find_published_price(client, publication, price)
+        if existing is None:
+            existing = client.optim_create_historical_price(
+                publication.product_id,
+                price.price,
+                price.country_code,
+                publication.published_at,
+                publication.percent_assigned_variant,
             )
-            if existing is not None:
-                records.append(existing)
-                continue
-            records.append(
-                client.optim_create_historical_price(
-                    product_id,
-                    price,
-                    country_code,
-                    start_date,
-                    percent_assigned_variant,
-                )
-            )
+        records.append(existing)
     return records
 
 
-def _find_recent_matching_historical_price(  # noqa: PLR0913
+def _find_published_price(
     client: Client,
-    product_id: str,
-    price: float,
-    country_code: str,
-    percent_assigned_variant: float,
-    now: datetime,
+    publication: OptimPricePublication,
+    price: PublishedCountryPrice,
 ) -> HistoricalPricePoint | None:
-    """Reuse only the latest observation when it matches a recent publish."""
-    points = client.optim_list_historical_prices(
-        product_id,
-        page=1,
-        per_page=1,
-        country_code=country_code,
-        order_by='start_date',
-        order_by_direction='desc',
-    )
-    if not points:
-        return None
-
-    latest = points[0]
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    window_start = min(day_start, now - OPTIM_HISTORY_DUPLICATE_WINDOW)
-    if (
-        latest.country_code == country_code
-        and latest.price == price
-        and latest.percent_assigned_variant == percent_assigned_variant
-        and window_start <= latest.start_date <= now
-    ):
-        return latest
-    return None
+    """Find this publication even after later prices have been recorded."""
+    page = 1
+    per_page = 1
+    while True:
+        points = client.optim_list_historical_prices(
+            publication.product_id,
+            page=page,
+            per_page=per_page,
+            country_code=price.country_code,
+            order_by='start_date',
+            order_by_direction='desc',
+        )
+        for point in points:
+            if point.start_date < publication.published_at:
+                return None
+            if (
+                point.start_date == publication.published_at
+                and point.price == price.price
+                and point.country_code == price.country_code
+                and point.percent_assigned_variant
+                == publication.percent_assigned_variant
+            ):
+                return point
+        if len(points) < per_page:
+            return None
+        # A delayed retry may have to look beyond the latest observation.
+        if per_page == 1:
+            per_page = OPTIM_MAX_PER_PAGE
+        else:
+            page += 1
 
 
 def build_checkout_cart(

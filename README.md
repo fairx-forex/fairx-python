@@ -357,7 +357,26 @@ client.optim_apply_stripe_prices(
 )
 ```
 
-Fetching and previewing remain separate public calls, so your backend can retain and review the typed candidate data. `optim_apply_stripe_prices` never fetches recommendations: it updates Stripe from the approved candidates and, only after Stripe confirms success, records the actual currency-level amount for each included country in FairX. If Stripe fails, no history rows are sent.
+Each confirmed publication records the approved charge for each country at
+the time Stripe confirmed it. Two releases can set the same price. Recording
+both preserves their order if an intervening price reaches FairX late.
+
+If Stripe succeeds and writing history fails, `optim_apply_stripe_prices`
+raises `fairx.exceptions.OptimPublicationHistoryError`. Save
+`error.publication.model_dump_json()` with the release. To use a separate
+history worker, call `optim_publish_stripe_prices` and save the receipt it
+returns. The worker needs only FairX credentials.
+
+```python
+from fairx import OptimPricePublication
+
+publication = OptimPricePublication.model_validate_json(saved_receipt)
+client.optim_record_published_prices(publication)
+```
+
+Run one history job per receipt at a time. A retry looks up observations at
+the original publication time, including when FairX committed a write but
+the response was lost. It makes no Stripe request.
 
 `optim_stripe_create_checkout_session` creates a one-time Stripe Checkout Session priced by FairX for one customer country (two- or three-letter code). Keep your own Stripe-to-FairX product mapping, load it into a `ProductMapping` once, and turn the Stripe product IDs from the checkout request into a validated `CheckoutCart` with `build_checkout_cart`. Repeated IDs add quantity. FairX builds the line items, so do not pass `line_items`, `currency` or `unit_amount`.
 
