@@ -2,23 +2,14 @@
 
 from __future__ import annotations
 
-from math import isfinite
-from typing import TYPE_CHECKING
 from warnings import warn
 
 from niquests import Session as NiquestsSession
 
-from fairx import exceptions, stripe as fairx_stripe
-from fairx._http import check_convert_response
+from fairx import convert, stripe as fairx_stripe
 from fairx._optim_operations import OptimOperations
 from fairx._stripe_operations import StripeOperations
 from fairx.config import Settings
-from fairx.models import ConvertResponse
-
-MAX_CONVERT_AMOUNT = 10**12
-
-if TYPE_CHECKING:
-    from pydantic.types import PositiveFloat
 
 
 class Client:
@@ -26,6 +17,8 @@ class Client:
 
     settings: Settings
     http_client: NiquestsSession
+
+    convert = convert.amount
 
     def __init__(
         self,
@@ -68,26 +61,3 @@ class Client:
         )
 
         self.optim = OptimOperations(self)
-
-    def convert(
-        self,
-        source_country: str,
-        target_country: str,
-        amount: PositiveFloat,
-    ) -> ConvertResponse:
-        """Convert currency from source to target country"""
-        if amount <= 0:
-            msg = 'Amount must be positive'
-            raise exceptions.InvalidAmountError(msg)
-        if (
-            isinstance(amount, bool)
-            or amount > MAX_CONVERT_AMOUNT
-            or not isfinite(amount)
-        ):
-            msg = 'Amount must be finite and at most 10^12 source major units'
-            raise exceptions.InvalidAmountError(msg)
-        response = self.http_client.get(
-            f'/v1/convert/{source_country}/{amount}/{target_country}',
-        )
-        check_convert_response(response)
-        return ConvertResponse.model_validate(response.json())
