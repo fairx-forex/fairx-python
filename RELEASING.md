@@ -20,6 +20,11 @@ CI takes the version from the SDK, targets the checked commit, and attaches
 the tested wheel and source distribution. Further successful builds of the
 same version refresh the draft until you publish it.
 
+When CI moves the draft to a newer commit, it merges GitHub's updated
+release notes with any edits you've made. If both change the same passage,
+CI keeps your wording there, applies the other changes, and flags the
+overlap in **Prepare draft release** for you to review before publishing.
+
 Once **Prepare draft release** passes on `main`, publish the prepared draft
 on the [GitHub Releases page][releases]. GitHub locks the tag and assets.
 The **Publish to PyPI** workflow

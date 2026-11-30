@@ -75,7 +75,50 @@ jobs:
                 gh release upload "$TAG" "$file" --clobber
               fi
             done
-            if [[ "$(jq -r '.target_commitish' <<< "$release")" != "$GITHUB_SHA" ]]; then
-              gh release edit "$TAG" --target "$GITHUB_SHA"
+            old_target=$(jq -r '.target_commitish' <<< "$release")
+            if [[ "$old_target" == "$GITHUB_SHA" ]]; then
+              exit 0
             fi
+
+            notes=$(mktemp -d)
+            endpoint="$repo/releases/$(jq -r '.id' <<< "$release")"
+            generate_notes() {
+              gh api "$repo/releases/generate-notes" -f tag_name="$TAG" \
+                -f target_commitish="$1" | jq -je '.body'
+            }
+
+            # GitHub ignores target_commitish for an existing tag. A branch
+            # name also can't identify the original notes after it moves.
+            if [[ -z "$tag_ref" && "$old_target" =~ ^[0-9a-f]{40}$ ]]; then
+              generate_notes "$old_target" > "$notes/base"
+              generate_notes "$GITHUB_SHA" > "$notes/new"
+            fi
+
+            # Read the maintainer's latest edits after the asset uploads and
+            # notes generation. Update the target and merged body together.
+            latest=$(gh api "$endpoint")
+            jq -e --arg old "$old_target" --arg tag "$TAG" \
+              '.draft and .tag_name == $tag and .target_commitish == $old' <<< "$latest" >/dev/null
+            jq -jr '.body // ""' <<< "$latest" > "$notes/current"
+            update=(-f target_commitish="$GITHUB_SHA")
+            if [[ -f "$notes/base" && -s "$notes/current" ]]; then
+              # The GitHub editor can save CRLF even when the API generated LF.
+              if grep -q $'\r$' "$notes/current"; then
+                perl -pi -e 's/\r?\n/\r\n/' "$notes/base" "$notes/new"
+              fi
+              inputs=("$notes/current" "$notes/base" "$notes/new")
+              status=0
+              git merge-file -p "${inputs[@]}" > "$notes/merged" || status=$?
+              if (( status > 127 )); then exit "$status"; fi
+              if (( status )); then
+                git merge-file -p --ours "${inputs[@]}" > "$notes/merged"
+                echo "::warning::Kept manual edits where the generated notes overlap. Review the draft for $TAG."
+              fi
+              if ! cmp -s "$notes/current" "$notes/merged"; then
+                update+=(-F "body=@$notes/merged")
+              fi
+            elif [[ ! -f "$notes/base" ]]; then
+              echo "::warning::Could not identify the original generated notes. Review the draft for $TAG."
+            fi
+            gh api --method PATCH "$endpoint" "${update[@]}" --silent
           fi
