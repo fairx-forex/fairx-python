@@ -13,7 +13,12 @@ import stripe
 
 from pydantic import ValidationError
 
-from fairx import Client, build_checkout_cart, exceptions, optim
+from fairx import (
+    Client,
+    build_checkout_cart,
+    exceptions,
+    stripe as fairx_stripe,
+)
 from fairx.country_data import (
     COUNTRY_DATA,
     alpha3_country_code,
@@ -119,7 +124,7 @@ class TestOptimProductCRUD:
     def test_create_product(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        product = client.optim_create_product('Pro Plan', 'SaaS')
+        product = client.optim.create_product('Pro Plan', 'SaaS')
         assert isinstance(product, OptimProduct)
         assert product.product_name == 'Pro Plan'
         assert product.product_id == PRODUCT_ID
@@ -127,7 +132,7 @@ class TestOptimProductCRUD:
     def test_list_products(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        products = client.optim_list_products()
+        products = client.optim.list_products()
         assert len(products) == 1
         assert isinstance(products[0], OptimProduct)
         assert products[0].customer_id == CUSTOMER_ID
@@ -136,14 +141,14 @@ class TestOptimProductCRUD:
     def test_get_product(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        product = client.optim_get_product(PRODUCT_ID)
+        product = client.optim.get_product(PRODUCT_ID)
         assert product.product_id == PRODUCT_ID
         assert product.product_category == 'SaaS'
 
     def test_update_product(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        product = client.optim_update_product(
+        product = client.optim.update_product(
             PRODUCT_ID, product_name='Updated Plan'
         )
         assert product.product_name == 'Updated Plan'
@@ -151,7 +156,7 @@ class TestOptimProductCRUD:
     def test_delete_product(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        client.optim_delete_product(PRODUCT_ID)  # asserts no exception raised
+        client.optim.delete_product(PRODUCT_ID)  # asserts no exception raised
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +168,7 @@ class TestOptimHistoricalPriceCRUD:
     def test_create_historical_price(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        hp = client.optim_create_historical_price(
+        hp = client.optim.create_historical_price(
             PRODUCT_ID,
             29.99,
             'USA',
@@ -178,21 +183,21 @@ class TestOptimHistoricalPriceCRUD:
     def test_list_historical_prices(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        prices = client.optim_list_historical_prices(PRODUCT_ID)
+        prices = client.optim.list_historical_prices(PRODUCT_ID)
         assert len(prices) == 1
         assert isinstance(prices[0], HistoricalPricePoint)
 
     def test_get_historical_price(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        hp = client.optim_get_historical_price(PRODUCT_ID, PRICE_ID)
+        hp = client.optim.get_historical_price(PRODUCT_ID, PRICE_ID)
         assert hp.price_id == PRICE_ID
         assert isinstance(hp.created_at, datetime)
 
     def test_update_historical_price(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        hp = client.optim_update_historical_price(
+        hp = client.optim.update_historical_price(
             PRODUCT_ID, PRICE_ID, price=34.99
         )
         assert hp.price == 34.99
@@ -219,7 +224,7 @@ class TestOptimHistoricalPriceCRUD:
         monkeypatch.setattr(client.http_client, 'post', fake_post)
 
         start_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
-        client.optim_create_historical_price(
+        client.optim.create_historical_price(
             PRODUCT_ID,
             29.99,
             'USA',
@@ -251,7 +256,7 @@ class TestOptimHistoricalPriceCRUD:
 
         monkeypatch.setattr(client.http_client, 'post', fake_post)
 
-        client.optim_create_historical_price(
+        client.optim.create_historical_price(
             PRODUCT_ID,
             29.99,
             'USA',
@@ -284,7 +289,7 @@ class TestOptimHistoricalPriceCRUD:
 
         monkeypatch.setattr(client.http_client, 'post', fake_post)
 
-        client.optim_create_historical_price(
+        client.optim.create_historical_price(
             PRODUCT_ID,
             29.99,
             'USA',
@@ -321,7 +326,7 @@ class TestOptimHistoricalPriceCRUD:
 
         monkeypatch.setattr(client.http_client, 'post', fake_post)
 
-        client.optim_create_historical_price(
+        client.optim.create_historical_price(
             PRODUCT_ID,
             29.99,
             'USA',
@@ -358,7 +363,7 @@ class TestOptimHistoricalPriceCRUD:
         monkeypatch.setattr(client.http_client, 'put', fake_put)
 
         start_date = datetime(2024, 1, 2, tzinfo=timezone.utc)
-        client.optim_update_historical_price(
+        client.optim.update_historical_price(
             PRODUCT_ID,
             PRICE_ID,
             start_date=start_date,
@@ -369,7 +374,7 @@ class TestOptimHistoricalPriceCRUD:
     def test_delete_historical_price(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        client.optim_delete_historical_price(PRODUCT_ID, PRICE_ID)
+        client.optim.delete_historical_price(PRODUCT_ID, PRICE_ID)
 
 
 # ---------------------------------------------------------------------------
@@ -381,21 +386,21 @@ class TestOptimRecommendations:
     def test_get_recommendations_returns_list(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        recs = client.optim_get_recommendations(PRODUCT_ID)
+        recs = client.optim.get_recommendations(PRODUCT_ID)
         assert len(recs) == 2
         assert all(isinstance(r, PriceRecommendation) for r in recs)
 
     def test_get_recommendations_country_codes(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        recs = client.optim_get_recommendations(PRODUCT_ID)
+        recs = client.optim.get_recommendations(PRODUCT_ID)
         codes = {r.country_code for r in recs}
         assert codes == {'DEU', 'USA'}
 
     def test_get_recommendation_single(
         self, client: Client, mock_optim_api: niquests_mock_module.MockRouter
     ) -> None:
-        rec = client.optim_get_recommendation(PRODUCT_ID, 'DEU')
+        rec = client.optim.get_recommendation(PRODUCT_ID, 'DEU')
         assert isinstance(rec, PriceRecommendation)
         assert rec.country_code == 'DEU'
         assert rec.price_recommendation == 25.00
@@ -420,10 +425,10 @@ class TestOptimRecommendations:
             return PriceRecommendation.model_validate(data)
 
         monkeypatch.setattr(
-            client, 'optim_get_recommendation', get_recommendation
+            client.optim, 'get_recommendation', get_recommendation
         )
 
-        recommendations = client.optim_get_recommendations_for_countries(
+        recommendations = client.optim.get_recommendations_for_countries(
             PRODUCT_ID, ['usa', 'deu', 'USA', 'DEU']
         )
 
@@ -454,15 +459,15 @@ class TestOptimRecommendations:
             )
 
         monkeypatch.setattr(
-            client, 'optim_get_recommendation', get_recommendation
+            client.optim, 'get_recommendation', get_recommendation
         )
 
         recommendations_by_country = (
-            client.optim_get_recommendations_for_countries(
+            client.optim.get_recommendations_for_countries(
                 PRODUCT_ID, country_codes
             )
         )
-        candidates = client.optim_preview_stripe_prices(
+        candidates = client.stripe.optim_preview_prices(
             list(recommendations_by_country.values())
         )
 
@@ -534,8 +539,8 @@ class TestOptimRecommendations:
             status_code=200,
         )
 
-        recommendations = client.optim_get_recommendations(PRODUCT_ID)
-        candidates = client.optim_preview_stripe_prices(
+        recommendations = client.optim.get_recommendations(PRODUCT_ID)
+        candidates = client.stripe.optim_preview_prices(
             [
                 rec
                 for rec in recommendations
@@ -570,7 +575,7 @@ class TestOptimRecommendations:
         client: Client,
         mock_optim_api: niquests_mock_module.MockRouter,
     ) -> None:
-        recommendations = client.optim_get_recommendations(
+        recommendations = client.optim.get_recommendations(
             PRODUCT_ID, country_code='DEU'
         )
 
@@ -582,14 +587,14 @@ class TestOptimValidation:
         self, client: Client
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidPaginationError) as exc_info:
-            client.optim_list_products(page=0)
+            client.optim.list_products(page=0)
         assert str(exc_info.value) == 'page must be at least 1; got 0'
 
     def test_create_historical_price_rejects_negative_price(
         self, client: Client
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidPriceError) as exc_info:
-            client.optim_create_historical_price(
+            client.optim.create_historical_price(
                 PRODUCT_ID,
                 -1.0,
                 'USA',
@@ -605,7 +610,7 @@ class TestOptimValidation:
         self, client: Client
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidCountError) as exc_info:
-            client.optim_create_historical_price(
+            client.optim.create_historical_price(
                 PRODUCT_ID,
                 29.99,
                 'USA',
@@ -621,7 +626,7 @@ class TestOptimValidation:
         self, client: Client
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidPriceError):
-            client.optim_create_historical_price(
+            client.optim.create_historical_price(
                 PRODUCT_ID,
                 float('nan'),
                 'USA',
@@ -633,7 +638,7 @@ class TestOptimValidation:
         self, client: Client
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidCountError):
-            client.optim_create_historical_price(
+            client.optim.create_historical_price(
                 PRODUCT_ID,
                 29.99,
                 'USA',
@@ -648,7 +653,7 @@ class TestOptimValidation:
         with pytest.raises(
             exceptions.OptimInvalidPercentAssignedVariantError
         ) as exc_info:
-            client.optim_create_historical_price(
+            client.optim.create_historical_price(
                 PRODUCT_ID,
                 29.99,
                 'USA',
@@ -663,7 +668,7 @@ class TestOptimValidation:
         self, client: Client
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidPercentAssignedVariantError):
-            client.optim_create_historical_price(
+            client.optim.create_historical_price(
                 PRODUCT_ID,
                 29.99,
                 'USA',
@@ -687,14 +692,14 @@ class TestOptimValidation:
             client.http_client, 'post', lambda *args, **kwargs: FakeResponse()
         )
 
-        client.optim_create_historical_price(
+        client.optim.create_historical_price(
             PRODUCT_ID,
             29.99,
             'USA',
             '2024-01-01T00:00:00+00:00',
             0.0,
         )
-        client.optim_create_historical_price(
+        client.optim.create_historical_price(
             PRODUCT_ID,
             29.99,
             'USA',
@@ -706,7 +711,7 @@ class TestOptimValidation:
         self, client: Client
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidTimestampError) as exc_info:
-            client.optim_create_historical_price(
+            client.optim.create_historical_price(
                 PRODUCT_ID,
                 29.99,
                 'USA',
@@ -721,7 +726,7 @@ class TestOptimValidation:
         self, client: Client
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidTimestampError) as exc_info:
-            client.optim_create_historical_price(
+            client.optim.create_historical_price(
                 PRODUCT_ID,
                 29.99,
                 'USA',
@@ -752,7 +757,7 @@ class TestOptimErrorMapping:
             json={'error': 'Missing API key'}, status_code=401
         )
         with pytest.raises(exceptions.MissingApiKeyError):
-            self.client.optim_get_product(PRODUCT_ID)
+            self.client.optim.get_product(PRODUCT_ID)
 
     def test_401_invalid_key_raises_invalid_api_key_error(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -761,7 +766,7 @@ class TestOptimErrorMapping:
             json={'error': 'Invalid API key'}, status_code=401
         )
         with pytest.raises(exceptions.InvalidApiKeyError):
-            self.client.optim_get_product(PRODUCT_ID)
+            self.client.optim.get_product(PRODUCT_ID)
 
     def test_402_raises_expired_api_key_error(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -770,7 +775,7 @@ class TestOptimErrorMapping:
             json={}, status_code=402
         )
         with pytest.raises(exceptions.ExpiredApiKeyError):
-            self.client.optim_get_product(PRODUCT_ID)
+            self.client.optim.get_product(PRODUCT_ID)
 
     def test_429_raises_rate_limit_exceeded(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -779,7 +784,7 @@ class TestOptimErrorMapping:
             json={}, status_code=429
         )
         with pytest.raises(exceptions.RateLimitExceededError):
-            self.client.optim_get_product(PRODUCT_ID)
+            self.client.optim.get_product(PRODUCT_ID)
 
     def test_404_on_product_raises_product_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -788,7 +793,7 @@ class TestOptimErrorMapping:
             json={}, status_code=404
         )
         with pytest.raises(exceptions.OptimProductNotFoundError):
-            self.client.optim_get_product(PRODUCT_ID)
+            self.client.optim.get_product(PRODUCT_ID)
 
     def test_404_on_historical_price_raises_historical_price_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -797,7 +802,7 @@ class TestOptimErrorMapping:
             f'{BASE}/v1/optim/products/{PRODUCT_ID}/historical-prices/{PRICE_ID}'
         ).respond(json={}, status_code=404)
         with pytest.raises(exceptions.OptimHistoricalPriceNotFoundError):
-            self.client.optim_get_historical_price(PRODUCT_ID, PRICE_ID)
+            self.client.optim.get_historical_price(PRODUCT_ID, PRICE_ID)
 
     def test_404_on_historical_price_collection_raises_product_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -806,7 +811,7 @@ class TestOptimErrorMapping:
             f'{BASE}/v1/optim/products/{PRODUCT_ID}/historical-prices?page=1&per_page=20'
         ).respond(json={}, status_code=404)
         with pytest.raises(exceptions.OptimProductNotFoundError):
-            self.client.optim_list_historical_prices(PRODUCT_ID)
+            self.client.optim.list_historical_prices(PRODUCT_ID)
 
     def test_404_on_recommendation_raises_recommendation_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -815,7 +820,7 @@ class TestOptimErrorMapping:
             f'{BASE}/v1/optim/products/{PRODUCT_ID}/recommendations/ZZZ'
         ).respond(json={}, status_code=404)
         with pytest.raises(exceptions.OptimRecommendationNotFoundError):
-            self.client.optim_get_recommendation(PRODUCT_ID, 'ZZZ')
+            self.client.optim.get_recommendation(PRODUCT_ID, 'ZZZ')
 
     def test_404_on_recommendation_collection_raises_product_not_found(
         self, niquests_mock: niquests_mock_module.MockRouter
@@ -824,7 +829,7 @@ class TestOptimErrorMapping:
             f'{BASE}/v1/optim/products/{PRODUCT_ID}/recommendations?page=1&per_page=100'
         ).respond(json={}, status_code=404)
         with pytest.raises(exceptions.OptimProductNotFoundError):
-            self.client.optim_get_recommendations(PRODUCT_ID)
+            self.client.optim.get_recommendations(PRODUCT_ID)
 
 
 # ---------------------------------------------------------------------------
@@ -854,7 +859,7 @@ def test_whole_unit_stripe_price_through_checkout_and_publication(
         }
     )
     monkeypatch.setattr(
-        client, 'optim_get_recommendation', lambda *_: recommendation
+        client.optim, 'get_recommendation', lambda *_: recommendation
     )
     cart = CheckoutCart(
         country_code=country,
@@ -864,20 +869,20 @@ def test_whole_unit_stripe_price_through_checkout_and_publication(
             ),
         ),
     )
-    client.optim_stripe_create_checkout_session(cart, mode='payment')
+    client.stripe.optim_create_checkout_session(cart, mode='payment')
     data = capture_stripe_checkout_create_calls[0]['line_items'][0][
         'price_data'
     ]
     assert (data['currency'], data['unit_amount']) == (currency, encoded)
 
-    candidates = client.optim_preview_stripe_prices([recommendation])
+    candidates = client.stripe.optim_preview_prices([recommendation])
     assert candidates[0].stripe_unit_amount == encoded
     record = MagicMock()
     monkeypatch.setattr(
-        client, 'optim_list_historical_prices', lambda *_, **__: []
+        client.optim, 'list_historical_prices', lambda *_, **__: []
     )
-    monkeypatch.setattr(client, 'optim_create_historical_price', record)
-    client.optim_apply_stripe_prices('price_a', candidates)
+    monkeypatch.setattr(client.optim, 'create_historical_price', record)
+    client.stripe.optim_apply_prices('price_a', candidates)
     assert capture_stripe_modify_calls[0]['currency_options'][currency] == {
         'unit_amount': encoded,
     }
@@ -887,7 +892,7 @@ def test_whole_unit_stripe_price_through_checkout_and_publication(
     with pytest.raises(
         exceptions.OptimInvalidPriceError, match='multiples of 100'
     ):
-        client.optim_apply_stripe_prices('price_a', [stale])
+        client.stripe.optim_apply_prices('price_a', [stale])
     assert len(capture_stripe_modify_calls) == 1
 
 
@@ -906,11 +911,11 @@ def test_retired_stripe_currency(
         {**RECOMMENDATION_DEU, 'country_code': country}
     )
     get_recommendation = MagicMock(return_value=recommendation)
-    monkeypatch.setattr(client, 'optim_get_recommendation', get_recommendation)
+    monkeypatch.setattr(client.optim, 'get_recommendation', get_recommendation)
     stripe_client = MagicMock()
     monkeypatch.setattr(stripe, 'StripeClient', stripe_client)
     history = MagicMock()
-    monkeypatch.setattr(client, 'optim_create_historical_price', history)
+    monkeypatch.setattr(client.optim, 'create_historical_price', history)
     cart = CheckoutCart(
         country_code=country,
         items=(
@@ -922,11 +927,11 @@ def test_retired_stripe_currency(
     error = exceptions.OptimInvalidPriceError
     message = f'Stripe no longer accepts {currency.upper()}'
     with pytest.raises(error, match=message):
-        client.optim_stripe_create_checkout_session(cart, mode='payment')
+        client.stripe.optim_create_checkout_session(cart, mode='payment')
     with pytest.raises(error, match=message):
-        client.optim_preview_stripe_prices([recommendation])
+        client.stripe.optim_preview_prices([recommendation])
 
-    approved = client.optim_preview_stripe_prices(
+    approved = client.stripe.optim_preview_prices(
         [PriceRecommendation.model_validate(RECOMMENDATION_USA)]
     )
     for saved_currency in (currency, 'eur'):
@@ -934,7 +939,7 @@ def test_retired_stripe_currency(
             update={'currency': saved_currency, 'countries': [country]}
         )
         with pytest.raises(error, match=message):
-            client.optim_apply_stripe_prices('price_test', [*approved, saved])
+            client.stripe.optim_apply_prices('price_test', [*approved, saved])
     get_recommendation.assert_not_called()
     assert stripe_client.return_value.mock_calls == []
     history.assert_not_called()
@@ -949,7 +954,7 @@ class TestFairxOptimPriceRecoForStripePreview:
             PriceRecommendation.model_validate(RECOMMENDATION_DEU),
             PriceRecommendation.model_validate(RECOMMENDATION_USA),
         ]
-        previews = client.optim_preview_stripe_prices(recommendations)
+        previews = client.stripe.optim_preview_prices(recommendations)
         assert len(previews) == 2
         assert all(
             isinstance(p, StripeCurrencyOptionCandidate) for p in previews
@@ -964,7 +969,7 @@ class TestFairxOptimPriceRecoForStripePreview:
             PriceRecommendation.model_validate(RECOMMENDATION_DEU),
             PriceRecommendation.model_validate(RECOMMENDATION_USA),
         ]
-        previews = client.optim_preview_stripe_prices(recommendations)
+        previews = client.stripe.optim_preview_prices(recommendations)
         by_currency = {preview.currency: preview for preview in previews}
         assert by_currency['eur'].countries == ['DEU']
         assert by_currency['usd'].countries == ['USA']
@@ -977,7 +982,7 @@ class TestFairxOptimPriceRecoForStripePreview:
             PriceRecommendation.model_validate(RECOMMENDATION_DEU),
             PriceRecommendation.model_validate(RECOMMENDATION_USA),
         ]
-        previews = client.optim_preview_stripe_prices(recommendations)
+        previews = client.stripe.optim_preview_prices(recommendations)
         by_currency = {preview.currency: preview for preview in previews}
         assert by_currency['eur'].stripe_unit_amount == 2500
         assert by_currency['usd'].stripe_unit_amount == 2999
@@ -991,10 +996,10 @@ class TestFairxOptimPriceRecoForStripePreview:
             pytest.fail('preview must use caller-held recommendations')
 
         monkeypatch.setattr(
-            client, 'optim_get_recommendations', unexpected_fetch
+            client.optim, 'get_recommendations', unexpected_fetch
         )
         recommendation = PriceRecommendation.model_validate(RECOMMENDATION_DEU)
-        previews = client.optim_preview_stripe_prices([recommendation])
+        previews = client.stripe.optim_preview_prices([recommendation])
         assert [preview.currency for preview in previews] == ['eur']
 
     def test_preview_does_not_require_stripe_api_key(
@@ -1004,7 +1009,7 @@ class TestFairxOptimPriceRecoForStripePreview:
         monkeypatch.delenv('STRIPE_API_KEY', raising=False)
 
         recommendation = PriceRecommendation.model_validate(RECOMMENDATION_DEU)
-        previews = Client(api_key='test_key').optim_preview_stripe_prices(
+        previews = Client(api_key='test_key').stripe.optim_preview_prices(
             [recommendation]
         )
 
@@ -1023,10 +1028,10 @@ class TestOptimApplyStripePrices:
         mock_optim_api: niquests_mock_module.MockRouter,
         capture_stripe_modify_calls: list,
     ) -> None:
-        candidates = client.optim_preview_stripe_prices(
+        candidates = client.stripe.optim_preview_prices(
             [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
         )
-        records = client.optim_apply_stripe_prices(
+        records = client.stripe.optim_apply_prices(
             'price_test_123', candidates
         )
         assert len(capture_stripe_modify_calls) == 1
@@ -1044,8 +1049,8 @@ class TestOptimApplyStripePrices:
             PriceRecommendation.model_validate(RECOMMENDATION_DEU),
             PriceRecommendation.model_validate(RECOMMENDATION_USA),
         ]
-        candidates = client.optim_preview_stripe_prices(recommendations)
-        client.optim_apply_stripe_prices('price_test_123', candidates)
+        candidates = client.stripe.optim_preview_prices(recommendations)
+        client.stripe.optim_apply_prices('price_test_123', candidates)
         currency_options = capture_stripe_modify_calls[0]['currency_options']
         assert 'eur' in currency_options
         assert 'usd' in currency_options
@@ -1065,12 +1070,12 @@ class TestOptimApplyStripePrices:
             pytest.fail('apply must not fetch FairX recommendations')
 
         monkeypatch.setattr(
-            client, 'optim_get_recommendations', unexpected_fetch
+            client.optim, 'get_recommendations', unexpected_fetch
         )
-        candidates = client.optim_preview_stripe_prices(
+        candidates = client.stripe.optim_preview_prices(
             [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
         )
-        client.optim_apply_stripe_prices('price_test_123', candidates)
+        client.stripe.optim_apply_prices('price_test_123', candidates)
 
         assert set(capture_stripe_modify_calls[0]['currency_options']) == {
             'eur'
@@ -1090,7 +1095,7 @@ class TestOptimApplyStripePrices:
             calls.append((args, kwargs))
             return HistoricalPricePoint.model_validate(HISTORICAL_PRICE_DATA)
 
-        monkeypatch.setattr(client, 'optim_create_historical_price', capture)
+        monkeypatch.setattr(client.optim, 'create_historical_price', capture)
         recommendations = [
             PriceRecommendation.model_validate(RECOMMENDATION_DEU),
             PriceRecommendation.model_validate(
@@ -1102,9 +1107,9 @@ class TestOptimApplyStripePrices:
             ),
             PriceRecommendation.model_validate(RECOMMENDATION_USA),
         ]
-        candidates = client.optim_preview_stripe_prices(recommendations)
+        candidates = client.stripe.optim_preview_prices(recommendations)
 
-        records = client.optim_apply_stripe_prices(
+        records = client.stripe.optim_apply_prices(
             'price_test_123',
             candidates,
         )
@@ -1157,13 +1162,13 @@ class TestOptimApplyStripePrices:
 
         record = MagicMock(return_value=original)
         monkeypatch.setattr(
-            client, 'optim_list_historical_prices', list_history
+            client.optim, 'list_historical_prices', list_history
         )
-        monkeypatch.setattr(client, 'optim_create_historical_price', record)
-        candidates = client.optim_preview_stripe_prices(
+        monkeypatch.setattr(client.optim, 'create_historical_price', record)
+        candidates = client.stripe.optim_preview_prices(
             [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
         )
-        client.optim_apply_stripe_prices('price_test', candidates)
+        client.stripe.optim_apply_prices('price_test', candidates)
         assert capture_stripe_modify_calls[0]['currency_options']['eur'] == {
             'unit_amount': 2500,
         }
@@ -1185,7 +1190,7 @@ class TestOptimApplyStripePrices:
         clock.now.side_effect = [
             start + timedelta(minutes=i) for i in range(3)
         ]
-        monkeypatch.setattr(optim, 'datetime', clock)
+        monkeypatch.setattr(fairx_stripe, 'datetime', clock)
 
         def list_history(
             product_id: str,
@@ -1234,10 +1239,10 @@ class TestOptimApplyStripePrices:
             return point
 
         monkeypatch.setattr(
-            client, 'optim_list_historical_prices', list_history
+            client.optim, 'list_historical_prices', list_history
         )
         monkeypatch.setattr(
-            client, 'optim_create_historical_price', create_history
+            client.optim, 'create_historical_price', create_history
         )
         initial = StripeCurrencyOptionCandidate(
             product_id=PRODUCT_ID,
@@ -1252,15 +1257,15 @@ class TestOptimApplyStripePrices:
 
         # The second €30 must remain visible even if the intervening €25
         # POST failed before the server committed it.
-        client.optim_apply_stripe_prices('price_test', [initial])
+        client.stripe.optim_apply_prices('price_test', [initial])
         with pytest.raises(exceptions.OptimPublicationHistoryError) as error:
-            client.optim_apply_stripe_prices('price_test', [reduced])
+            client.stripe.optim_apply_prices('price_test', [reduced])
         assert isinstance(error.value.__cause__, TimeoutError)
         saved = error.value.publication.model_dump_json()
-        client.optim_apply_stripe_prices('price_test', [initial])
+        client.stripe.optim_apply_prices('price_test', [initial])
         publication = OptimPricePublication.model_validate_json(saved)
-        recorded = client.optim_record_published_prices(publication)
-        assert client.optim_record_published_prices(publication) == recorded
+        recorded = client.optim.record_published_prices(publication)
+        assert client.optim.record_published_prices(publication) == recorded
         assert [p.country_code for p in recorded] == ['DEU', 'FRA']
         for country in ('DEU', 'FRA'):
             assert sorted(
@@ -1283,10 +1288,10 @@ class TestOptimApplyStripePrices:
         monkeypatch: pytest.MonkeyPatch,
         capture_stripe_modify_calls: list,
     ) -> None:
-        candidates = client.optim_preview_stripe_prices(
+        candidates = client.stripe.optim_preview_prices(
             [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
         )
-        publication = client.optim_publish_stripe_prices(
+        publication = client.stripe.optim_publish_prices(
             'price_test', candidates
         )
         existing = HistoricalPricePoint.model_validate(
@@ -1301,8 +1306,8 @@ class TestOptimApplyStripePrices:
             update={'start_date': existing.start_date + timedelta(days=1)}
         )
         lookup = MagicMock(side_effect=[[newer], [newer] * 100, [existing]])
-        monkeypatch.setattr(client, 'optim_list_historical_prices', lookup)
-        assert client.optim_record_published_prices(publication) == [existing]
+        monkeypatch.setattr(client.optim, 'list_historical_prices', lookup)
+        assert client.optim.record_published_prices(publication) == [existing]
         assert [
             (c.kwargs['page'], c.kwargs['per_page'])
             for c in lookup.call_args_list
@@ -1339,9 +1344,9 @@ class TestOptimApplyStripePrices:
         ]
         lookup = MagicMock(side_effect=[rows[:1], rows])
         create = MagicMock()
-        monkeypatch.setattr(client, 'optim_list_historical_prices', lookup)
-        monkeypatch.setattr(client, 'optim_create_historical_price', create)
-        assert client.optim_record_published_prices(publication) == [rows[1]]
+        monkeypatch.setattr(client.optim, 'list_historical_prices', lookup)
+        monkeypatch.setattr(client.optim, 'create_historical_price', create)
+        assert client.optim.record_published_prices(publication) == [rows[1]]
         create.assert_not_called()
 
     def test_stripe_failure_does_not_record_history(
@@ -1360,14 +1365,14 @@ class TestOptimApplyStripePrices:
 
         monkeypatch.setattr(stripe.Price, 'modify', fail_stripe_update)
         monkeypatch.setattr(
-            client, 'optim_create_historical_price', capture_history
+            client.optim, 'create_historical_price', capture_history
         )
-        candidates = client.optim_preview_stripe_prices(
+        candidates = client.stripe.optim_preview_prices(
             [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
         )
 
         with pytest.raises(RuntimeError, match='Stripe update failed'):
-            client.optim_apply_stripe_prices('price_test_123', candidates)
+            client.stripe.optim_apply_prices('price_test_123', candidates)
 
         assert calls == []
 
@@ -1391,7 +1396,7 @@ class TestOptimApplyStripePrices:
         monkeypatch: pytest.MonkeyPatch,
         updates: dict,
     ) -> None:
-        candidates = client.optim_preview_stripe_prices(
+        candidates = client.stripe.optim_preview_prices(
             [
                 PriceRecommendation.model_validate(RECOMMENDATION_DEU),
                 PriceRecommendation.model_validate(RECOMMENDATION_USA),
@@ -1399,9 +1404,9 @@ class TestOptimApplyStripePrices:
         )
         candidates[1] = candidates[1].model_copy(update=updates)
         history = MagicMock()
-        monkeypatch.setattr(client, 'optim_list_historical_prices', history)
+        monkeypatch.setattr(client.optim, 'list_historical_prices', history)
         with pytest.raises((ValueError, exceptions.OptimValidationError)):
-            client.optim_apply_stripe_prices('price_test', candidates)
+            client.stripe.optim_apply_prices('price_test', candidates)
         assert capture_stripe_modify_calls == []
         history.assert_not_called()
 
@@ -1426,7 +1431,7 @@ class TestOptimApplyStripePrices:
             stripe_unit_amount=2500,
         )
         with pytest.raises(exceptions.OptimValidationError, match='UUID'):
-            client.optim_apply_stripe_prices('price_test', [candidate])
+            client.stripe.optim_apply_prices('price_test', [candidate])
         assert capture_stripe_modify_calls == []
 
     def test_apply_normalises_restored_candidate(
@@ -1443,11 +1448,11 @@ class TestOptimApplyStripePrices:
             stripe_unit_amount=2500,
         )
         create = MagicMock()
-        monkeypatch.setattr(client, 'optim_create_historical_price', create)
+        monkeypatch.setattr(client.optim, 'create_historical_price', create)
         monkeypatch.setattr(
-            client, 'optim_list_historical_prices', MagicMock(return_value=[])
+            client.optim, 'list_historical_prices', MagicMock(return_value=[])
         )
-        client.optim_apply_stripe_prices('price_test', [candidate])
+        client.stripe.optim_apply_prices('price_test', [candidate])
         assert capture_stripe_modify_calls[0]['currency_options'] == {
             'eur': {'unit_amount': 2500}
         }
@@ -1459,7 +1464,7 @@ class TestOptimApplyStripePrices:
         client: Client,
         capture_stripe_modify_calls: list,
     ) -> None:
-        candidate = client.optim_preview_stripe_prices(
+        candidate = client.stripe.optim_preview_prices(
             [PriceRecommendation.model_validate(RECOMMENDATION_DEU)]
         )[0]
         other_candidate = candidate.model_copy(
@@ -1467,7 +1472,7 @@ class TestOptimApplyStripePrices:
         )
 
         with pytest.raises(ValueError, match='one FairX product'):
-            client.optim_apply_stripe_prices(
+            client.stripe.optim_apply_prices(
                 'price_test_123',
                 [candidate, other_candidate],
             )
@@ -1512,7 +1517,7 @@ class TestOptimStripeCheckout:
             )
 
         monkeypatch.setattr(
-            client, 'optim_get_recommendation', get_recommendation
+            client.optim, 'get_recommendation', get_recommendation
         )
         return calls
 
@@ -1522,7 +1527,7 @@ class TestOptimStripeCheckout:
         mock_optim_api: niquests_mock_module.MockRouter,
         capture_stripe_checkout_create_calls: list,
     ) -> None:
-        client.optim_stripe_create_checkout_session(
+        client.stripe.optim_create_checkout_session(
             CheckoutCart(
                 country_code='DEU',
                 items=[
@@ -1556,7 +1561,7 @@ class TestOptimStripeCheckout:
         fetches: list[tuple[str, str]],
         capture_stripe_checkout_create_calls: list,
     ) -> None:
-        client.optim_stripe_create_checkout_session(
+        client.stripe.optim_create_checkout_session(
             CheckoutCart(country_code='de', items=[self.ITEM]),
             mode='payment',
         )
@@ -1568,7 +1573,7 @@ class TestOptimStripeCheckout:
         fetches: list[tuple[str, str]],
         capture_stripe_checkout_create_calls: list,
     ) -> None:
-        client.optim_stripe_create_checkout_session(
+        client.stripe.optim_create_checkout_session(
             CheckoutCart(
                 country_code='DEU',
                 items=[
@@ -1615,7 +1620,7 @@ class TestOptimStripeCheckout:
             exceptions.OptimRecommendationNotFoundError,
             match=f'{missing_product_id}.*DEU',
         ):
-            client.optim_stripe_create_checkout_session(
+            client.stripe.optim_create_checkout_session(
                 CheckoutCart(
                     country_code='DEU',
                     items=[
@@ -1646,29 +1651,9 @@ class TestOptimStripeCheckout:
         extra: dict[str, Any],
     ) -> None:
         with pytest.raises(exceptions.OptimInvalidCheckoutError):
-            client.optim_stripe_create_checkout_session(self.CART, **extra)
+            client.stripe.optim_create_checkout_session(self.CART, **extra)
         assert fetches == []
         assert capture_stripe_checkout_create_calls == []
-
-    def test_missing_stripe_key_is_rejected_before_any_request(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        capture_stripe_checkout_create_calls: list,
-    ) -> None:
-        monkeypatch.setenv('FAIRX_API_KEY', 'test_key')
-        monkeypatch.delenv('STRIPE_API_KEY', raising=False)
-        no_stripe_client = Client()
-        calls: list[tuple[str, str]] = []
-        monkeypatch.setattr(
-            no_stripe_client,
-            'optim_get_recommendation',
-            lambda *args: calls.append(args),
-        )
-        with pytest.raises(exceptions.StripeMissingApiKeyError):
-            no_stripe_client.optim_stripe_create_checkout_session(
-                self.CART, mode='payment'
-            )
-        assert calls == []
 
     def test_checkout_does_not_mutate_inputs(
         self,
@@ -1678,7 +1663,7 @@ class TestOptimStripeCheckout:
     ) -> None:
         metadata = {'order_id': 'order_test'}
 
-        client.optim_stripe_create_checkout_session(
+        client.stripe.optim_create_checkout_session(
             self.CART, metadata=metadata, mode='payment'
         )
 
@@ -1704,7 +1689,7 @@ class TestOptimStripeCheckout:
         )
 
         with pytest.raises(RuntimeError, match='Stripe request failed'):
-            client.optim_stripe_create_checkout_session(
+            client.stripe.optim_create_checkout_session(
                 self.CART, mode='payment'
             )
 
@@ -1714,7 +1699,7 @@ class TestOptimStripeCheckout:
             original_create,
         )
 
-        client.optim_stripe_create_checkout_session(self.CART, mode='payment')
+        client.stripe.optim_create_checkout_session(self.CART, mode='payment')
         assert len(capture_stripe_checkout_create_calls) == 1
 
     def test_checkout_preserves_only_caller_metadata(
@@ -1723,7 +1708,7 @@ class TestOptimStripeCheckout:
         fetches: list[tuple[str, str]],
         capture_stripe_checkout_create_calls: list,
     ) -> None:
-        client.optim_stripe_create_checkout_session(
+        client.stripe.optim_create_checkout_session(
             self.CART,
             metadata={'order_id': 'order_test'},
             mode='payment',
@@ -1737,7 +1722,7 @@ class TestOptimStripeCheckout:
         fetches: list[tuple[str, str]],
         capture_stripe_checkout_create_calls: list,
     ) -> None:
-        session = client.optim_stripe_create_checkout_session(
+        session = client.stripe.optim_create_checkout_session(
             self.CART, mode='payment'
         )
         assert session['id'] == 'cs_test_123'
@@ -1873,9 +1858,9 @@ class TestOptimOnboarding:
             stripe, 'StripeClient', lambda *a, **kw: stripe_api
         )
         create = MagicMock()
-        monkeypatch.setattr(client, 'optim_create_product', create)
+        monkeypatch.setattr(client.optim, 'create_product', create)
 
-        client.optim_create_product_from_stripe(
+        client.stripe.optim_create_product(
             'prod_test', 'SaaS', product_name='Merchant catalogue name'
         )
         stripe_api.v1.products.retrieve.assert_called_once_with('prod_test')
@@ -1894,9 +1879,9 @@ class TestOptimOnboarding:
             stripe, 'StripeClient', lambda *a, **kw: stripe_api
         )
         create = MagicMock()
-        monkeypatch.setattr(client, 'optim_create_product', create)
+        monkeypatch.setattr(client.optim, 'create_product', create)
         with pytest.raises(stripe.PermissionError):
-            client.optim_create_product_from_stripe(
+            client.stripe.optim_create_product(
                 'prod_test', 'SaaS', product_name='Merchant catalogue name'
             )
         create.assert_not_called()

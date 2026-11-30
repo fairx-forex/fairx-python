@@ -28,6 +28,14 @@ class ExpiredApiKeyError(ApiKeyError):
     """Exception raised for an expired API key"""
 
 
+class EntitlementRequiredError(FairXError):
+    """The API key lacks the required billing entitlement."""
+
+
+class ServiceUnavailableError(FairXError):
+    """The FairX API is temporarily unavailable."""
+
+
 class RateLimitExceededError(FairXError):
     """Exception raised when the rate limit is exceeded"""
 
@@ -50,6 +58,22 @@ class InvalidTargetCountryError(DataValidationError):
 
 class StripeInputError(DataValidationError):
     """Parent for exceptions raised for invalid input to Stripe methods"""
+
+
+class StripeInvalidPriceError(StripeInputError):
+    """The Stripe Price cannot accept the requested update."""
+
+
+class StripePriceReplacementRequiredError(StripeInvalidPriceError):
+    """The requested default amount requires a replacement Stripe Price."""
+
+
+class StripeDependencyError(ImportError):
+    """The Stripe operation requires the optional SDK dependencies."""
+
+    def __init__(self) -> None:
+        """Explain how to install a compatible Stripe SDK and transport."""
+        super().__init__("Install 'fairx[stripe]' to use Stripe operations")
 
 
 class StripeMissingApiKeyError(StripeInputError):
@@ -144,16 +168,19 @@ class OptimPublicationHistoryError(OptimError):
         """Retain the receipt needed to retry the FairX history write."""
         self.publication = publication
         super().__init__(
-            'Stripe updated the price. Retry optim_record_published_prices '
-            'with the attached publication.'
+            'Stripe updated the price. Retry '
+            'client.optim.record_published_prices with the attached '
+            'publication.'
         )
 
 
-class OptimEntitlementRequiredError(OptimError, ExpiredApiKeyError):
+class OptimEntitlementRequiredError(
+    OptimError, EntitlementRequiredError, ExpiredApiKeyError
+):
     """Raised when the API key lacks the required billing entitlement."""
 
 
-class OptimServiceUnavailableError(OptimError):
+class OptimServiceUnavailableError(OptimError, ServiceUnavailableError):
     """Raised when FairX cannot serve an Optim request at present."""
 
 
@@ -165,7 +192,9 @@ class OptimInvalidPriceError(OptimValidationError):
     """Exception raised for invalid Optim price input"""
 
 
-class OptimPriceReplacementRequiredError(OptimInvalidPriceError):
+class OptimPriceReplacementRequiredError(
+    OptimInvalidPriceError, StripePriceReplacementRequiredError
+):
     """The requested base amount requires a new Stripe Price."""
 
 

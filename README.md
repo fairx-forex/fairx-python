@@ -4,6 +4,32 @@ FairX converts prices between regional markets based on the real buying power of
 
 ---
 
+## Calling the API
+
+Install the core SDK with `uv add fairx` and set `FAIRX_API_KEY`. Each
+operation has a namespaced method and a prefixed shortcut on the same client.
+
+| Module | Namespaced method | Shortcut |
+| --- | --- | --- |
+| `fairx.convert` | `client.convert.amount` | `client.convert_amount` |
+| `fairx.optim` | `client.optim.list_products` | `client.optim_list_products` |
+| `fairx.stripe` | `client.stripe.optim_apply_prices` | `client.stripe_optim_apply_prices` |
+
+This converts a US price of 100 dollars to a UK price in pounds.
+
+```python
+from fairx import Client
+
+client = Client()
+price = client.convert_amount('USA', 'GBR', 100)
+print(price.formatted_value)
+```
+
+Install the optional Stripe SDK with `uv add 'fairx[stripe]'` to enable
+`client.stripe` and the corresponding `client.stripe_*` shortcuts. Local
+price previews work immediately. Stripe API calls require a Stripe key and a
+working HTTP transport.
+
 ## Why this integration exists
 
 Payment providers and e-commerce platforms work with **currency codes** (ISO 4217: `usd`, `eur`, `jpy`). FairX is a pricing engine that works with **country codes** (ISO 3166-1 alpha-3: `USA`, `DEU`, `JPN`). The difference matters: a currency code tells you what denomination to charge in, but it says nothing about whether that amount is fair to the customer paying it.
@@ -14,7 +40,8 @@ FairX bridges this gap. When you call `update_multicurrency_prices`, this SDK:
 2. Calls FairX to compute a fair price for each target country, denominated in that country's currency.
 3. Groups target countries by their shared currency, because platforms use currency codes as keys; not country codes.
 4. Resolves each currency group down to a single amount using a configurable strategy.
-5. Passes the resolved amounts to the provider or platform in its expected smallest-unit format (cents, pence, etc.); for example, calling `stripe.Price.modify` for Stripe.
+5. Converts the resolved amounts to minor units, checks the Stripe Price's
+   default amount, and updates its additional currency options.
 
 ---
 
@@ -24,7 +51,10 @@ Some target countries share a currency with the source country. For example, the
 
 Without a declared policy, the source-currency entry set from your source price would be silently overwritten by ECU's FairX conversion result, repricing your home market without warning.
 
-The `same_currency_policy` parameter controls what happens:
+The `same_currency_policy` parameter determines the source-currency amount.
+When that currency is the Stripe Price's default, a change requires a new
+Price. The SDK raises `StripePriceReplacementRequiredError` before writing
+any currency options and gives the required amount in minor units.
 
 ### `preserve_source` *(default)*
 
@@ -33,8 +63,7 @@ Target countries whose currency matches the source currency are skipped entirely
 ```python
 # USA ($10.00) → DEU (EUR), ECU (USD collision)
 # Result: eur = €9.20, usd = $10.00 (ECU skipped)
-update_multicurrency_prices(
-    client=client,
+client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='USA',
@@ -53,13 +82,14 @@ update_multicurrency_prices(
 
 ### `reprice_source_target_only`
 
-FairX conversions are run for the same-currency target countries only. The source country itself is excluded from the pool. The results are resolved to a single amount using `currency_resolution_strategy`, and that amount replaces the source-currency slot.
+The SDK converts the same-currency target countries and excludes the source
+country from the pool. It applies `currency_resolution_strategy` to the
+results to determine the requested source-currency amount.
 
 ```python
 # USA ($10.00) → ECU: FairX(USA→ECU) = $7.40
-# Result: usd = $7.40 (derived from ECU alone)
-update_multicurrency_prices(
-    client=client,
+# A $10.00 USD default requires a replacement Price at $7.40.
+client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='USA',
@@ -82,8 +112,7 @@ The source country's original amount is added as an extra data point alongside t
 # ITA (€10.00) → DEU (EUR), FRA (EUR), ESP (EUR): all EUR collision
 # Pool: ITA €10.00, DEU FairX result, FRA FairX result, ESP FairX result
 # Result: eur weighted by population; Italy (~60M) has proportional voice
-update_multicurrency_prices(
-    client=client,
+client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='ITA',
@@ -234,9 +263,9 @@ Use the smallest converted amount from all countries in the group.
 ## Using the Optim API
 
 Install the core SDK with `uv add fairx` and set `FAIRX_API_KEY` to a key with
-an active API billing entitlement. The API assigns a UUID to each product and
-each price observation. Keep those IDs for subsequent reads, updates, and
-deletes.
+an active API billing entitlement. Every client exposes the Optim API under
+`client.optim`. The API assigns a UUID to each product and each price
+observation. Keep those IDs for subsequent reads, updates, and deletes.
 
 ```python
 from datetime import datetime, timezone
@@ -244,15 +273,15 @@ from datetime import datetime, timezone
 from fairx import Client
 
 client = Client()
-product = client.optim_create_product('Annual membership', 'Subscriptions')
-observation = client.optim_create_historical_price(
+product = client.optim.create_product('Annual membership', 'Subscriptions')
+observation = client.optim.create_historical_price(
     product.product_id,
     price=99.0,
     country_code='GBR',
     start_date=datetime.now(timezone.utc),
     percent_assigned_variant=100,
 )
-client.optim_update_historical_price(
+client.optim.update_historical_price(
     product.product_id,
     observation.price_id,
     impression_count=240,
@@ -268,7 +297,7 @@ On update, pass only the fields you want to change.
 ### Reading recommendations
 
 Once FairX has a recommendation for the product and country, retrieve it with
-`client.optim_get_recommendation(product.product_id, 'GBR')`. Its
+`client.optim.get_recommendation(product.product_id, 'GBR')`. Its
 `price_recommendation` is the recommended amount, and
 `latest_historical_data_ts` identifies the latest historical data it uses.
 An unavailable recommendation raises `OptimRecommendationNotFoundError` from
@@ -276,13 +305,13 @@ An unavailable recommendation raises `OptimRecommendationNotFoundError` from
 
 ### Listing products, observations, and recommendations
 
-`optim_list_products_page`, `optim_list_historical_prices_page`, and
-`optim_list_recommendations_page` return an `OptimPage`. Read the records from
-`result` and the page number, page size, row count, and total matching count
-from `result_info`. Pages start at 1 and accept up to 100 records.
+On `client.optim`, `list_products_page`, `list_historical_prices_page`, and
+`list_recommendations_page` return an `OptimPage`. Read the records from
+`result` and the page number, page size, row count, and total matching
+count from `result_info`. Pages start at 1 and accept up to 100 records.
 
 ```python
-page = client.optim_list_products_page(
+page = client.optim.list_products_page(
     product_category='Subscriptions',
     search='membership',
     order_by='product_name',
@@ -292,10 +321,11 @@ for entry in page.result:
     print(entry.product_id, entry.product_name)
 ```
 
-`optim_list_products` and `optim_list_historical_prices` return the records on
-one page. `optim_get_recommendations` fetches every matching page.
-Products and historical prices also have individual `optim_get_*`,
-`optim_update_*`, and `optim_delete_*` methods.
+`client.optim.list_products` and `client.optim.list_historical_prices` return
+the records on one page. `client.optim.get_recommendations` fetches every
+matching page.
+Products and historical prices also have individual `client.optim.get_*`,
+`client.optim.update_*`, and `client.optim.delete_*` methods.
 See the [FairX API contract](https://api.fairx.forex/openapi.json) for the
 available filters and sort fields.
 
@@ -306,7 +336,7 @@ available filters and sort fields.
 Install the SDK with the Stripe extra:
 
 ```bash
-pip install fairx[stripe]
+uv add 'fairx[stripe]'
 ```
 
 ### Configuration
@@ -324,10 +354,15 @@ client = Client(
 
 ### Updating a Stripe price
 
-`stripe_update_multicurrency_prices` accepts a Stripe Price ID, the base amount in your source country's currency (as a plain float; **not** cents), your source country, and the set of target countries you want to price for. It calls FairX for each target, resolves multi-country currency groups, converts all amounts to Stripe's smallest-unit format, and calls `stripe.Price.modify` in a single request.
+Pass the existing Stripe Price ID and the base amount in the source country's
+major currency units. The SDK converts prices for the target markets, applies
+your resolution strategy, and retrieves the Price. If the requested default
+amount differs from the existing one, create a replacement Price and use its ID.
+An archived Price raises `StripeInvalidPriceError`.
+Both price exceptions are available from `fairx.exceptions`.
 
 ```python
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_1Abc123',
     new_amount=29.99,
     source_country='USA',
@@ -335,11 +370,20 @@ client.stripe_update_multicurrency_prices(
 )
 ```
 
-The call above sets `usd` to `$29.99`, then derives fair prices for `eur`, `jpy`, `cad`, and `gbp` via FairX. Stripe receives all five currency options in one `Price.modify` call.
+For an active USD Price at $29.99, this call updates the EUR, JPY, CAD, and
+GBP options together. A matching default with no additional currencies
+requires only the Price lookup.
+
+### Creating a Convert-priced checkout
+
+Pass each line item's `price_data.unit_amount` in the source currency's
+Stripe minor units. `client.stripe.create_checkout_session` returns the
+Stripe Checkout Session. For hosted checkout, redirect the customer to
+`session.url`.
 
 ### Staged Optim recommendations
 
-For `optim_create_product_from_stripe`, pass the name and category from your
+For `client.stripe.optim_create_product`, pass the name and category from your
 own catalogue, including the required `product_name` keyword. The SDK checks
 that your Stripe credentials can read the product, then sends only those two
 catalogue fields to FairX. For checkout, use a country your customer supplied
@@ -349,26 +393,27 @@ out of FairX requests. [Stripe Services Agreement](https://stripe.com/legal/ssa)
 Optim recommendation publication is deliberately split into separate calls. Your backend can retain the recommendations and candidates, present them for review, and pass only the approved candidates to Stripe:
 
 ```python
-recommendations_by_country = client.optim_get_recommendations_for_countries(
+recommendations_by_country = client.optim.get_recommendations_for_countries(
     'fairx_product_id',
     ['DEU', 'FRA', 'JPN'],
 )
-candidates = client.optim_preview_stripe_prices(
+candidates = client.stripe.optim_preview_prices(
     list(recommendations_by_country.values())
 )
 
 # Load only candidates confirmed by your review flow.
 approved_candidates = load_approved_candidates('release-2025-03')
-client.optim_apply_stripe_prices(
+client.stripe.optim_apply_prices(
     'price_1Abc123',
     approved_candidates,
 )
 ```
 
 FairX currently assigns BGN to Bulgaria and HRK to Croatia. Stripe has
-retired both currencies. Optim raises `OptimInvalidPriceError` for these
-markets when you preview Stripe prices, publish a batch, or create a
-Checkout Session. If a batch includes either market, no prices are published.
+retired both currencies. Convert raises `StripeInvalidPriceError` for these
+currencies in checkout and price updates. Optim raises `OptimInvalidPriceError`
+when you preview Stripe prices, publish a batch, or create a Checkout Session.
+If a batch includes either market, the SDK rejects the whole batch.
 
 Optim reads the Stripe Price before publishing a batch. An archived Price
 raises `OptimInvalidPriceError`. If the approved default-currency amount
@@ -381,24 +426,24 @@ Each confirmed publication records the approved charge for each country at
 the time Stripe confirmed it. Two releases can set the same price. Recording
 both preserves their order if an intervening price reaches FairX late.
 
-If Stripe succeeds and writing history fails, `optim_apply_stripe_prices`
+If Stripe succeeds and writing history fails, `client.stripe.optim_apply_prices`
 raises `fairx.exceptions.OptimPublicationHistoryError`. Save
 `error.publication.model_dump_json()` with the release. To use a separate
-history worker, call `optim_publish_stripe_prices` and save the receipt it
+history worker, call `client.stripe.optim_publish_prices` and save the receipt it
 returns. The worker needs only FairX credentials.
 
 ```python
 from fairx import OptimPricePublication
 
 publication = OptimPricePublication.model_validate_json(saved_receipt)
-client.optim_record_published_prices(publication)
+client.optim.record_published_prices(publication)
 ```
 
 Run one history job per receipt at a time. A retry looks up observations at
 the original publication time, including when FairX committed a write but
 the response was lost. It makes no Stripe request.
 
-`optim_stripe_create_checkout_session` creates a one-time Stripe Checkout Session priced by FairX for one customer country (two- or three-letter code). Keep your own Stripe-to-FairX product mapping, load it into a `ProductMapping` once, and turn the Stripe product IDs from the checkout request into a validated `CheckoutCart` with `build_checkout_cart`. Repeated IDs add quantity. FairX builds the line items, so do not pass `line_items`, `currency` or `unit_amount`.
+`client.stripe.optim_create_checkout_session` creates a one-time Stripe Checkout Session priced by FairX for one customer country (two- or three-letter code). Keep your own Stripe-to-FairX product mapping, load it into a `ProductMapping` once, and turn the Stripe product IDs from the checkout request into a validated `CheckoutCart` with `build_checkout_cart`. Repeated IDs add quantity. FairX builds the line items, so do not pass `line_items`, `currency` or `unit_amount`.
 
 ```python
 from fairx import ProductMapping, build_checkout_cart
@@ -407,7 +452,7 @@ mapping = ProductMapping(stripe_to_fairx={'prod_ABC': '<fairx-product-id>'})
 cart = build_checkout_cart('DEU', ['prod_ABC', 'prod_ABC'], mapping)
 
 # Use an attempt ID stored with the order before the first request.
-session = client.optim_stripe_create_checkout_session(
+session = client.stripe.optim_create_checkout_session(
     cart,
     mode='payment',
     idempotency_key=checkout_attempt_id,
@@ -431,7 +476,7 @@ A cart holds 1 to 100 items, the Stripe limit for `payment` mode. The SDK reads 
 #### With explicit policy and strategy
 
 ```python
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_1Abc123',
     new_amount=29.99,
     source_country='USA',
@@ -445,9 +490,16 @@ client.stripe_update_multicurrency_prices(
 
 Stripe requires amounts for zero-decimal currencies (JPY, KRW, etc.) to be passed as whole units rather than cents. The SDK handles this automatically; pass `new_amount` as the face value in all cases.
 
-### Stripe API key not installed
+### Optional Stripe dependency
 
-If the `stripe` package is not installed, the Stripe-specific methods are unavailable and the `Client` constructor will emit an `ImportWarning` if a `stripe_api_key` is provided.
+FairX imports its Stripe adapter at startup when Stripe is installed.
+If you supply a Stripe key to `Client` or set `STRIPE_API_KEY` and the
+adapter cannot load, `Client` warns you to install `fairx[stripe]`.
+A core-only client exposes Convert and Optim. With the Stripe extra installed,
+`client.stripe.optim_preview_prices` can calculate a preview locally.
+Supplying a Stripe key enables the checkout, product, and price publication
+operations under `client.stripe`. The FairX history worker needs only
+`client.optim.record_published_prices` and a FairX key.
 
 ---
 
@@ -461,7 +513,7 @@ client = Client(
     stripe_api_key='sk_live_...',
 )
 
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='USA',
