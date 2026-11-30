@@ -25,7 +25,19 @@ from fairx.models import (
 )
 
 MAX_CONVERT_AMOUNT = 10**12
-_has_stripe = find_spec('stripe') is not None
+# Probe once so configured clients can report integration errors at startup.
+_stripe_issue: str | None
+if find_spec('stripe') is None:
+    _stripe_issue = 'Stripe is not installed'
+else:
+    try:
+        from fairx import stripe as fairx_stripe
+    except exceptions.StripeDependencyError:
+        _stripe_issue = (
+            'The installed Stripe SDK is incompatible or incomplete'
+        )
+    else:
+        _stripe_issue = None
 
 if TYPE_CHECKING:
     import sys
@@ -35,8 +47,6 @@ if TYPE_CHECKING:
     import stripe
 
     from pydantic.types import PositiveFloat
-
-    from fairx import stripe as fairx_stripe
 
     if sys.version_info >= (3, 11):
         from typing import Unpack
@@ -60,19 +70,18 @@ class Client:
         if api_key:
             settings_bundle['fairx_api_key'] = api_key
         if stripe_api_key:
-            if not _has_stripe:
-                warn(
-                    ImportWarning(
-                        'Stripe API key provided but package is not installed'
-                    ),
-                    category=ImportWarning,
-                    stacklevel=2,
-                )
             settings_bundle['stripe_api_key'] = stripe_api_key
 
         self.settings = Settings.model_validate(settings_bundle)
 
-        if not self.settings.stripe_api_key and _has_stripe:
+        if self.settings.stripe_api_key and _stripe_issue:
+            warn(
+                f"{_stripe_issue}. Install 'fairx[stripe]' to use the "
+                'configured Stripe API key.',
+                category=RuntimeWarning,
+                stacklevel=2,
+            )
+        elif not self.settings.stripe_api_key and _stripe_issue is None:
             warn(
                 'Stripe API key not provided but package is installed',
                 category=ImportWarning,

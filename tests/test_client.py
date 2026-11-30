@@ -250,13 +250,46 @@ def test_convert_preserves_http_errors(
         assert isinstance(caught.value.__cause__, HTTPError)
 
 
-def test_core_client_with_incompatible_stripe_on_path(tmp_path: Path) -> None:
-    (tmp_path / 'stripe.py').write_text('# No modern Stripe API\n')
-    script = """from fairx import Client, exceptions
-import sys
+def test_stripe_adapter_loaded_at_startup() -> None:
+    script = """import sys
+from fairx import Client
 
-client = Client(api_key='test')
-assert 'stripe' not in sys.modules
+assert 'fairx.stripe' in sys.modules
+"""
+    subprocess.run([sys.executable, '-c', script], check=True)  # noqa: S603
+
+
+@pytest.mark.parametrize('module', ['missing', 'incompatible'])
+def test_unavailable_stripe_warns_only_for_configured_key(
+    tmp_path: Path,
+    module: str,
+) -> None:
+    if module == 'incompatible':
+        (tmp_path / 'stripe.py').write_text('# No modern Stripe API\n')
+    script = """import os
+import sys
+import warnings
+
+if sys.argv[1] == 'missing':
+    sys.modules['stripe'] = None
+
+from fairx import Client, exceptions
+
+os.environ.pop('STRIPE_API_KEY', None)
+with warnings.catch_warnings():
+    warnings.simplefilter('error')
+    Client(api_key='test')
+
+for settings in ({'stripe_api_key': 'test'}, {}):
+    if not settings:
+        os.environ['STRIPE_API_KEY'] = 'test'
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        client = Client(api_key='test', **settings)
+    assert len(caught) == 1, caught
+    assert caught[0].category is RuntimeWarning
+    assert 'fairx[stripe]' in str(caught[0].message)
+
 try:
     client.stripe_create_checkout_session('USA', 'GBR')
 except exceptions.StripeDependencyError as error:
@@ -264,4 +297,8 @@ except exceptions.StripeDependencyError as error:
 else:
     raise AssertionError('Expected a Stripe dependency error')
 """
-    subprocess.run([sys.executable, '-c', script], cwd=tmp_path, check=True)  # noqa: S603
+    subprocess.run(  # noqa: S603
+        [sys.executable, '-c', script, module],
+        cwd=tmp_path,
+        check=True,
+    )

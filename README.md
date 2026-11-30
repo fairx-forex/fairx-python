@@ -465,9 +465,10 @@ Stripe requires amounts for zero-decimal currencies (JPY, KRW, etc.) to be passe
 
 ### Optional Stripe dependency
 
-The core client loads the Stripe integration when you call a Stripe method.
-If the required Stripe dependencies are missing, install `fairx[stripe]` in
-the application's environment.
+FairX imports its Stripe adapter at startup when Stripe is installed.
+If you supply a Stripe key to `Client` or set `STRIPE_API_KEY` and the
+adapter cannot load, `Client` warns you to install `fairx[stripe]`.
+You can still use Convert and Optim with your FairX key.
 
 ---
 
