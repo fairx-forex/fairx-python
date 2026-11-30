@@ -13,7 +13,12 @@ import stripe
 
 from pydantic import ValidationError
 
-from fairx import Client, build_checkout_cart, exceptions, optim
+from fairx import (
+    Client,
+    build_checkout_cart,
+    exceptions,
+    stripe as fairx_stripe,
+)
 from fairx.country_data import (
     COUNTRY_DATA,
     alpha3_country_code,
@@ -1185,7 +1190,7 @@ class TestOptimApplyStripePrices:
         clock.now.side_effect = [
             start + timedelta(minutes=i) for i in range(3)
         ]
-        monkeypatch.setattr(optim, 'datetime', clock)
+        monkeypatch.setattr(fairx_stripe, 'datetime', clock)
 
         def list_history(
             product_id: str,

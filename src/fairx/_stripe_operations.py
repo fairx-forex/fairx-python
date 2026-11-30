@@ -6,7 +6,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 from warnings import warn
 
-from fairx import exceptions, optim, stripe
+from fairx import exceptions, stripe
 
 if TYPE_CHECKING:
     from stripe import HTTPXClient
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 class StripeOperations:
     """Preview prices locally and use Stripe services when configured."""
 
-    optim_preview_prices = staticmethod(optim.preview_stripe_prices)
+    optim_preview_prices = staticmethod(stripe.optim_preview_prices)
 
     def __init__(self, client: Client) -> None:
         """Bind remote operations when Stripe credentials are configured."""
@@ -40,12 +40,12 @@ class StripeOperations:
             stripe.update_multicurrency_prices, client
         )
         self.optim_publish_prices = partial(
-            optim.publish_stripe_prices, client
+            stripe.optim_publish_prices, client
         )
-        self.optim_apply_prices = partial(optim.apply_stripe_prices, client)
+        self.optim_apply_prices = partial(stripe.optim_apply_prices, client)
         self.optim_create_checkout_session = partial(
-            optim.stripe_create_checkout_session, client
+            stripe.optim_create_checkout_session, client
         )
         self.optim_create_product = partial(
-            optim.create_product_from_stripe, client
+            stripe.optim_create_product, client
         )

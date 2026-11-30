@@ -14,4 +14,4 @@ from fairx.models import (
     StripeCurrencyOptionCandidate as StripeCurrencyOptionCandidate,
     StripeCurrencyOptionPreview as StripeCurrencyOptionPreview,
 )
-from fairx.optim import build_checkout_cart as build_checkout_cart
+from fairx.stripe import build_checkout_cart as build_checkout_cart
