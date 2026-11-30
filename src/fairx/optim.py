@@ -11,6 +11,7 @@ from uuid import UUID
 from niquests import HTTPError
 
 from fairx import exceptions
+from fairx._http import error_message
 from fairx.country_data import country_to_currency_code
 from fairx.exceptions import OptimProductNotFoundError
 from fairx.models import (
@@ -49,7 +50,7 @@ def _check_response(
     except HTTPError as error:
         status = response.status_code
         if status == HTTP_STATUS_UNAUTHORIZED:
-            if _error_message(response) == 'Missing API key':
+            if error_message(response) == 'Missing API key':
                 raise exceptions.MissingApiKeyError from error
             raise exceptions.InvalidApiKeyError from error
         if status == HTTP_STATUS_PAYMENT_REQUIRED:
@@ -61,32 +62,13 @@ def _check_response(
             raise not_found from error
         if status == HTTP_STATUS_BAD_REQUEST:
             raise exceptions.OptimValidationError(
-                _error_message(response) or 'Invalid Optim request'
+                error_message(response) or 'Invalid Optim request'
             ) from error
         if status == HTTP_STATUS_SERVICE_UNAVAILABLE:
             raise exceptions.OptimServiceUnavailableError(
-                _error_message(response) or 'Optim service unavailable'
+                error_message(response) or 'Optim service unavailable'
             ) from error
         raise
-
-
-def _error_message(response: Response) -> str:
-    try:
-        body = response.json()
-    except ValueError:
-        return ''
-    if not isinstance(body, dict):
-        return ''
-    if isinstance(body.get('error'), str):
-        return body['error']
-    errors = body.get('errors')
-    if not isinstance(errors, list):
-        return ''
-    return ', '.join(
-        entry['message']
-        for entry in errors
-        if isinstance(entry, dict) and isinstance(entry.get('message'), str)
-    )
 
 
 def _product_path(product_id: str) -> str:

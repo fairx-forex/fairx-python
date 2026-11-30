@@ -8,6 +8,7 @@ from pathlib import Path
 import niquests_mock
 import pytest
 
+from niquests import HTTPError
 from pydantic import ValidationError
 
 from fairx import Client, exceptions
@@ -194,6 +195,50 @@ class TestClientMethods:
         )
         with pytest.raises(exceptions.InvalidTargetCountryError):
             self.client.convert('USA', 'XXX', 100)
+
+
+@pytest.mark.parametrize(
+    ('status', 'body', 'exception', 'message'),
+    [
+        (
+            402,
+            {'error': 'API billing entitlement required'},
+            exceptions.EntitlementRequiredError,
+            'billing entitlement',
+        ),
+        (
+            400,
+            {'errors': [{'message': 'Invalid parameters'}]},
+            exceptions.DataValidationError,
+            'Invalid parameters',
+        ),
+        (
+            422,
+            {'success': False, 'error': 'Amount exceeds limit'},
+            exceptions.InvalidAmountError,
+            'exceeds limit',
+        ),
+        (503, None, exceptions.ServiceUnavailableError, 'Unavailable'),
+        (502, None, HTTPError, '502'),
+    ],
+)
+def test_convert_preserves_http_errors(
+    niquests_mock: niquests_mock.MockRouter,
+    status: int,
+    body: dict | None,
+    exception: type[Exception],
+    message: str,
+) -> None:
+    client = Client(api_key='test')
+    route = niquests_mock.get('https://api.fairx.forex/v1/convert/USA/1/GBR')
+    if body is None:
+        route.respond(status_code=status, text='Upstream unavailable')
+    else:
+        route.respond(status_code=status, json=body)
+    with pytest.raises(exception, match=message) as caught:
+        client.convert('USA', 'GBR', 1)
+    if exception is not HTTPError:
+        assert isinstance(caught.value.__cause__, HTTPError)
 
 
 def test_core_client_with_incompatible_stripe_on_path(tmp_path: Path) -> None:

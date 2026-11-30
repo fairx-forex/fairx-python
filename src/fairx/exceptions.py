@@ -28,6 +28,14 @@ class ExpiredApiKeyError(ApiKeyError):
     """Exception raised for an expired API key"""
 
 
+class EntitlementRequiredError(FairXError):
+    """The API key lacks the required billing entitlement."""
+
+
+class ServiceUnavailableError(FairXError):
+    """The FairX API is temporarily unavailable."""
+
+
 class RateLimitExceededError(FairXError):
     """Exception raised when the rate limit is exceeded"""
 
@@ -157,11 +165,13 @@ class OptimPublicationHistoryError(OptimError):
         )
 
 
-class OptimEntitlementRequiredError(OptimError, ExpiredApiKeyError):
+class OptimEntitlementRequiredError(
+    OptimError, EntitlementRequiredError, ExpiredApiKeyError
+):
     """Raised when the API key lacks the required billing entitlement."""
 
 
-class OptimServiceUnavailableError(OptimError):
+class OptimServiceUnavailableError(OptimError, ServiceUnavailableError):
     """Raised when FairX cannot serve an Optim request at present."""
 
 

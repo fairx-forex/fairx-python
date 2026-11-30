@@ -6,13 +6,13 @@ from importlib.util import find_spec
 from typing import TYPE_CHECKING, Literal
 from warnings import warn
 
-from niquests import HTTPError, Session as NiquestsSession
+from niquests import Session as NiquestsSession
 
 from fairx import exceptions, optim
+from fairx._http import check_convert_response
 from fairx.config import Settings
 from fairx.models import (
     CheckoutCart,
-    ConvertErrorResponse,
     ConvertResponse,
     CurrencyResolutionStrategy,
     HistoricalPricePoint,
@@ -23,11 +23,6 @@ from fairx.models import (
     StripeCurrencyOptionCandidate,
 )
 
-HTTP_STATUS_UNAUTHORIZED = 401
-HTTP_STATUS_PAYMENT_REQUIRED = 402
-HTTP_STATUS_NOT_FOUND = 404
-HTTP_STATUS_TOO_MANY_REQUESTS = 429
-HTTP_STATUS_UNPROCESSABLE_ENTITY = 422
 _has_stripe = find_spec('stripe') is not None
 
 if TYPE_CHECKING:
@@ -87,7 +82,7 @@ class Client:
             headers={'fairx-api-key': self.settings.fairx_api_key},
         )
 
-    def convert(  # noqa: C901
+    def convert(
         self,
         source_country: str,
         target_country: str,
@@ -100,35 +95,8 @@ class Client:
         response = self.http_client.get(
             f'/v1/convert/{source_country}/{amount}/{target_country}',
         )
-        try:
-            response.raise_for_status()
-            return ConvertResponse.model_validate(response.json())
-        except HTTPError as e:
-            if e.response is None:
-                raise
-            error_response = ConvertErrorResponse.model_validate(
-                e.response.json()
-            )
-            status = e.response.status_code
-
-            if status == HTTP_STATUS_UNAUTHORIZED:
-                if error_response.error == 'Missing API key':
-                    raise exceptions.MissingApiKeyError from e
-                if error_response.error == 'Invalid API key':
-                    raise exceptions.InvalidApiKeyError from e
-            if status == HTTP_STATUS_PAYMENT_REQUIRED:
-                raise exceptions.ExpiredApiKeyError from e
-            if status == HTTP_STATUS_TOO_MANY_REQUESTS:
-                raise exceptions.RateLimitExceededError from e
-            if status == HTTP_STATUS_UNPROCESSABLE_ENTITY:
-                raise exceptions.InvalidAmountError from e
-            if status == HTTP_STATUS_NOT_FOUND:
-                if error_response.error == 'Source country not found':
-                    raise exceptions.InvalidSourceCountryError from e
-                if error_response.error == 'Target country not found':
-                    raise exceptions.InvalidTargetCountryError from e
-
-            raise
+        check_convert_response(response)
+        return ConvertResponse.model_validate(response.json())
 
     optim_list_products_page = optim.list_products_page
     optim_list_historical_prices_page = optim.list_historical_prices_page
