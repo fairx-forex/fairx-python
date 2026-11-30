@@ -117,6 +117,15 @@ def resolve_amounts(
     raise ValueError(msg)
 
 
+def stripe_currency_for_country(country: str) -> str:
+    """Return the FairX denomination if Stripe still accepts it."""
+    currency = country_to_currency_code(country)
+    if currency in {'bgn', 'hrk'}:
+        msg = f'Stripe no longer accepts {currency.upper()} payments'
+        raise exceptions.StripeInvalidPriceError(msg)
+    return currency
+
+
 def stripe_charge_increment(currency: str) -> int:
     """Stripe encodes whole ISK and UGX charges in hundredths of a unit."""
     return 100 if currency.lower() in {'isk', 'ugx'} else 1
@@ -158,7 +167,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
     """
     stripe_client = get_stripe_client(client.settings.stripe_api_key)
 
-    source_currency = country_to_currency_code(source_country)
+    source_currency = stripe_currency_for_country(source_country)
 
     amounts = {
         source_currency: format_amount_for_stripe(new_amount, source_currency)
@@ -167,7 +176,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
     # Group target countries by their resolved currency
     currency_to_countries: dict[str, list[str]] = {}
     for country in target_countries:
-        currency = country_to_currency_code(country)
+        currency = stripe_currency_for_country(country)
         currency_to_countries.setdefault(currency, []).append(country)
 
     # Convert and resolve each currency group
@@ -267,8 +276,8 @@ def _checkout_currencies(
     if source_country.strip().upper() == transaction_country.strip().upper():
         raise exceptions.StripeSameCountryError
     return (
-        country_to_currency_code(source_country),
-        country_to_currency_code(transaction_country),
+        stripe_currency_for_country(source_country),
+        stripe_currency_for_country(transaction_country),
     )
 
 

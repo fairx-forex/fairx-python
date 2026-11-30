@@ -12,7 +12,6 @@ from niquests import HTTPError
 
 from fairx import exceptions
 from fairx._http import error_message
-from fairx.country_data import country_to_currency_code
 from fairx.exceptions import OptimProductNotFoundError
 from fairx.models import (
     CheckoutCart,
@@ -562,11 +561,12 @@ class PricingProvider(Protocol):
 
 def _stripe_currency_for_country(country_code: str) -> str:
     """Resolve the FairX denomination and reject retired Stripe currencies."""
-    currency = country_to_currency_code(country_code)
-    if currency in {'bgn', 'hrk'}:
-        msg = f'Stripe no longer accepts {currency.upper()} payments'
-        raise exceptions.OptimInvalidPriceError(msg)
-    return currency
+    from fairx.stripe import stripe_currency_for_country  # noqa: PLC0415
+
+    try:
+        return stripe_currency_for_country(country_code)
+    except exceptions.StripeInvalidPriceError as error:
+        raise exceptions.OptimInvalidPriceError(str(error)) from error
 
 
 class StripeOptimAdapter:

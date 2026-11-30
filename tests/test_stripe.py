@@ -899,3 +899,18 @@ class TestCheckoutStripeErrorHandling:
                 success_url='https://example.com/success',
                 cancel_url='https://example.com/cancel',
             )
+
+
+@pytest.mark.parametrize('country', ['HRV', 'BGR'])
+def test_convert_rejects_retired_target_currency(country: str) -> None:
+    client = Client(api_key='test', stripe_api_key='sk_test')
+    with pytest.raises(fairx_exceptions.StripeInvalidPriceError):
+        client.stripe_update_multicurrency_prices(
+            'price_test', 10, 'USA', {country}
+        )
+    with pytest.raises(fairx_exceptions.StripeInvalidPriceError):
+        client.stripe_create_checkout_session(
+            'USA',
+            country,
+            line_items=[{'quantity': 1, 'price_data': {'unit_amount': 1000}}],
+        )

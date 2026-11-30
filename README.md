@@ -383,9 +383,10 @@ client.optim_apply_stripe_prices(
 ```
 
 FairX currently assigns BGN to Bulgaria and HRK to Croatia. Stripe has
-retired both currencies. Optim raises `OptimInvalidPriceError` for these
-markets when you preview Stripe prices, publish a batch, or create a
-Checkout Session. If a batch includes either market, no prices are published.
+retired both currencies. Convert raises `StripeInvalidPriceError` for these
+currencies in checkout and price updates. Optim raises `OptimInvalidPriceError`
+when you preview Stripe prices, publish a batch, or create a Checkout Session.
+If a batch includes either market, the SDK rejects the whole batch.
 
 Optim reads the Stripe Price before publishing a batch. An archived Price
 raises `OptimInvalidPriceError`. If the approved default-currency amount
