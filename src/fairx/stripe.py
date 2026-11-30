@@ -14,14 +14,23 @@ from fairx.models import (
     SameCurrencyPolicy,
 )
 
+dependency_issue: str | None = None
+_import_error: ImportError | None = None
+
 try:
     import stripe
 
     from stripe.params.checkout import SessionCreateParams
-except ImportError as error:
-    raise exceptions.StripeDependencyError from error
 
-CheckoutCreateParams = SessionCreateParams
+    CheckoutCreateParams = SessionCreateParams
+except ImportError as error:
+    _import_error = error
+    if error.name == 'stripe' and isinstance(error, ModuleNotFoundError):
+        dependency_issue = 'Stripe is not installed'
+    else:
+        dependency_issue = (
+            'The installed Stripe SDK is incompatible or incomplete'
+        )
 
 
 if TYPE_CHECKING:
@@ -66,8 +75,15 @@ CURRENCY_EXPONENTS: dict[str, int] = {
 }
 
 
+def require_stripe() -> None:
+    """Raise the installation error captured at startup, if any."""
+    if _import_error is not None:
+        raise exceptions.StripeDependencyError from _import_error
+
+
 def get_stripe_client(api_key: str | None) -> stripe.StripeClient:
     """Get a Stripe client instance with the given API key"""
+    require_stripe()
     if not api_key:
         raise exceptions.StripeMissingApiKeyError
     try:
@@ -251,6 +267,7 @@ def submit_checkout_session(
     stripe_client: stripe.StripeClient, params: CheckoutCreateParams
 ) -> stripe.checkout.Session:
     """Route Stripe request options separately from Checkout form fields."""
+    require_stripe()
     if params.get('idempotency_key') == '':
         msg = 'A checkout idempotency key must be non-empty'
         raise ValueError(msg)

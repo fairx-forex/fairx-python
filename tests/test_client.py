@@ -254,7 +254,7 @@ def test_stripe_adapter_loaded_at_startup() -> None:
     script = """import sys
 from fairx import Client
 
-assert 'fairx.stripe' in sys.modules
+assert 'stripe.params.checkout' in sys.modules
 """
     subprocess.run([sys.executable, '-c', script], check=True)  # noqa: S603
 
@@ -290,12 +290,18 @@ for settings in ({'stripe_api_key': 'test'}, {}):
     assert caught[0].category is RuntimeWarning
     assert 'fairx[stripe]' in str(caught[0].message)
 
-try:
-    client.stripe_create_checkout_session('USA', 'GBR')
-except exceptions.StripeDependencyError as error:
-    assert 'fairx[stripe]' in str(error)
-else:
-    raise AssertionError('Expected a Stripe dependency error')
+for operation, args in (
+    (client.stripe_create_checkout_session, ('USA', 'GBR')),
+    (client.optim_preview_stripe_prices, ([],)),
+    (client.optim_publish_stripe_prices, ('price_test', [])),
+):
+    try:
+        operation(*args)
+    except exceptions.StripeDependencyError as error:
+        assert 'fairx[stripe]' in str(error)
+        assert isinstance(error.__cause__, ImportError)
+    else:
+        raise AssertionError('Expected a Stripe dependency error')
 """
     subprocess.run(  # noqa: S603
         [sys.executable, '-c', script, module],

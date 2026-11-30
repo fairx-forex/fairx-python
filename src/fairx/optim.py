@@ -10,7 +10,7 @@ from uuid import UUID
 
 from niquests import HTTPError
 
-from fairx import exceptions
+from fairx import exceptions, stripe as fairx_stripe
 from fairx._http import error_message
 from fairx.exceptions import OptimProductNotFoundError
 from fairx.models import (
@@ -25,6 +25,25 @@ from fairx.models import (
     PublishedCountryPrice,
     StripeCurrencyOptionCandidate,
 )
+
+if TYPE_CHECKING:
+    import sys
+
+    from collections.abc import Sequence
+
+    import stripe
+
+    from niquests import Response
+    from stripe.params.checkout import SessionCreateParamsLineItem
+
+    from fairx.client import Client
+    from fairx.models import ProductMapping
+
+    if sys.version_info >= (3, 11):
+        from typing import Unpack
+    else:
+        from typing_extensions import Unpack
+
 
 OPTIM_MIN_PERCENT_ASSIGNED_VARIANT = 0.0
 OPTIM_MAX_PERCENT_ASSIGNED_VARIANT = 100.0
@@ -515,26 +534,6 @@ def get_recommendations_for_countries(
     }
 
 
-if TYPE_CHECKING:
-    import sys
-
-    from collections.abc import Sequence
-
-    import stripe
-
-    from niquests import Response
-    from stripe.params.checkout import SessionCreateParamsLineItem
-
-    from fairx.client import Client
-    from fairx.models import ProductMapping
-    from fairx.stripe import CheckoutCreateParams
-
-    if sys.version_info >= (3, 11):
-        from typing import Unpack
-    else:
-        from typing_extensions import Unpack
-
-
 class PricingProvider(Protocol):
     """Interface for one selected payment provider adapter."""
 
@@ -554,17 +553,15 @@ class PricingProvider(Protocol):
     def checkout(
         self,
         priced_items: list[tuple[CheckoutItem, PriceRecommendation]],
-        options: CheckoutCreateParams,
+        options: fairx_stripe.CheckoutCreateParams,
     ) -> object:
         """Create a provider checkout priced by the recommendations."""
 
 
 def _stripe_currency_for_country(country_code: str) -> str:
     """Resolve the FairX denomination and reject retired Stripe currencies."""
-    from fairx.stripe import stripe_currency_for_country  # noqa: PLC0415
-
     try:
-        return stripe_currency_for_country(country_code)
+        return fairx_stripe.stripe_currency_for_country(country_code)
     except exceptions.StripeInvalidPriceError as error:
         raise exceptions.OptimInvalidPriceError(str(error)) from error
 
@@ -574,9 +571,7 @@ class StripeOptimAdapter:
 
     def __init__(self, api_key: str | None) -> None:
         """Create an adapter backed by the configured Stripe client."""
-        from fairx.stripe import get_stripe_client  # noqa: PLC0415
-
-        self._stripe_client = get_stripe_client(api_key)
+        self._stripe_client = fairx_stripe.get_stripe_client(api_key)
 
     def preview(
         self, recommendations: list[PriceRecommendation]
@@ -590,13 +585,11 @@ class StripeOptimAdapter:
         provider_price_id: str,
     ) -> None:
         """Update a Stripe price's currency options from recommendations."""
-        from fairx.stripe import apply_price_amounts  # noqa: PLC0415
-
         amounts = {
             item.currency: item.stripe_unit_amount for item in currency_options
         }
         try:
-            apply_price_amounts(
+            fairx_stripe.apply_price_amounts(
                 self._stripe_client, provider_price_id, amounts
             )
         except exceptions.StripePriceReplacementRequiredError as error:
@@ -609,20 +602,15 @@ class StripeOptimAdapter:
     def checkout(
         self,
         priced_items: list[tuple[CheckoutItem, PriceRecommendation]],
-        options: CheckoutCreateParams,
+        options: fairx_stripe.CheckoutCreateParams,
     ) -> stripe.checkout.Session:
         """Create a Stripe checkout session priced by FairX."""
-        from fairx.stripe import (  # noqa: PLC0415
-            format_amount_for_stripe,
-            submit_checkout_session,
-        )
-
         line_items: list[SessionCreateParamsLineItem] = []
         for item, recommendation in priced_items:
             currency = _stripe_currency_for_country(
                 recommendation.country_code
             )
-            unit_amount = format_amount_for_stripe(
+            unit_amount = fairx_stripe.format_amount_for_stripe(
                 recommendation.price_recommendation, currency
             )
             line_items.append(
@@ -636,7 +624,7 @@ class StripeOptimAdapter:
                 }
             )
 
-        return submit_checkout_session(
+        return fairx_stripe.submit_checkout_session(
             self._stripe_client, {**options, 'line_items': line_items}
         )
 
@@ -645,11 +633,7 @@ def _resolve_recommendations_for_stripe(
     recommendations: list[PriceRecommendation],
 ) -> list[StripeCurrencyOptionCandidate]:
     """Resolve country recommendations into Stripe currency options."""
-    from fairx.stripe import (  # noqa: PLC0415
-        format_amount_for_stripe,
-        resolve_amounts,
-    )
-
+    fairx_stripe.require_stripe()
     product_ids = {
         recommendation.product_id for recommendation in recommendations
     }
@@ -673,13 +657,15 @@ def _resolve_recommendations_for_stripe(
 
     result = []
     for currency, amounts in by_currency.items():
-        resolved_amount = resolve_amounts(amounts, 'population_weighted_mean')
+        resolved_amount = fairx_stripe.resolve_amounts(
+            amounts, 'population_weighted_mean'
+        )
         result.append(
             StripeCurrencyOptionCandidate(
                 product_id=product_id,
                 currency=currency,
                 recommended_price=resolved_amount,
-                stripe_unit_amount=format_amount_for_stripe(
+                stripe_unit_amount=fairx_stripe.format_amount_for_stripe(
                     resolved_amount, currency
                 ),
                 countries=[amount.country for amount in amounts],
@@ -699,8 +685,6 @@ def _validated_candidates(
     candidates: list[StripeCurrencyOptionCandidate],
 ) -> list[StripeCurrencyOptionCandidate]:
     """Check the entire reviewed batch before making any external write."""
-    from fairx.stripe import stripe_charge_increment  # noqa: PLC0415
-
     currencies = [candidate.currency.lower() for candidate in candidates]
     if not candidates or len(currencies) != len(set(currencies)):
         msg = 'Pass at least one candidate with unique currencies'
@@ -716,7 +700,7 @@ def _validated_candidates(
         _validate_price(candidate.recommended_price)
         amount = candidate.stripe_unit_amount
         _validate_count('stripe_unit_amount', amount)
-        increment = stripe_charge_increment(currency)
+        increment = fairx_stripe.stripe_charge_increment(currency)
         if amount % increment:
             msg = (
                 f'Stripe requires {currency.upper()} unit amounts '
@@ -773,13 +757,12 @@ def publish_stripe_prices(
     percent_assigned_variant: float = 100.0,
 ) -> OptimPricePublication:
     """Publish once and capture the effective time for every country."""
-    from fairx.stripe import parse_amount_from_stripe  # noqa: PLC0415
-
+    fairx_stripe.require_stripe()
     _validate_percent_assigned_variant(percent_assigned_variant)
     candidates = _validated_candidates(approved_candidates)
     prices = []
     for candidate in candidates:
-        price = parse_amount_from_stripe(
+        price = fairx_stripe.parse_amount_from_stripe(
             candidate.stripe_unit_amount, candidate.currency
         )
         prices.extend(
@@ -889,7 +872,7 @@ def build_checkout_cart(
 def stripe_create_checkout_session(
     client: Client,
     cart: CheckoutCart,
-    **kwargs: Unpack[CheckoutCreateParams],
+    **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
 ) -> stripe.checkout.Session:
     """Create a one-time Stripe checkout session priced by FairX."""
     if 'line_items' in kwargs:
@@ -899,6 +882,7 @@ def stripe_create_checkout_session(
         msg = "Optim checkout supports mode='payment' only"
         raise exceptions.OptimInvalidCheckoutError(msg)
 
+    fairx_stripe.require_stripe()
     country = cart.country_code
     _stripe_currency_for_country(country)
     adapter = StripeOptimAdapter(client.settings.stripe_api_key)
@@ -936,8 +920,8 @@ def create_product_from_stripe(
     product_name: str,
 ) -> OptimProduct:
     """Verify the Stripe product and register merchant-supplied details."""
-    from fairx.stripe import get_stripe_client  # noqa: PLC0415
-
-    stripe_client = get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = fairx_stripe.get_stripe_client(
+        client.settings.stripe_api_key
+    )
     stripe_client.v1.products.retrieve(stripe_product_id)
     return client.optim_create_product(product_name, product_category)

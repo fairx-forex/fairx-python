@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from importlib.util import find_spec
 from math import isfinite
 from typing import TYPE_CHECKING, Literal
 from warnings import warn
 
 from niquests import Session as NiquestsSession
 
-from fairx import exceptions, optim
+from fairx import exceptions, optim, stripe as fairx_stripe
 from fairx._http import check_convert_response
 from fairx.config import Settings
 from fairx.models import (
@@ -25,19 +24,6 @@ from fairx.models import (
 )
 
 MAX_CONVERT_AMOUNT = 10**12
-# Probe once so configured clients can report integration errors at startup.
-_stripe_issue: str | None
-if find_spec('stripe') is None:
-    _stripe_issue = 'Stripe is not installed'
-else:
-    try:
-        from fairx import stripe as fairx_stripe
-    except exceptions.StripeDependencyError:
-        _stripe_issue = (
-            'The installed Stripe SDK is incompatible or incomplete'
-        )
-    else:
-        _stripe_issue = None
 
 if TYPE_CHECKING:
     import sys
@@ -74,14 +60,18 @@ class Client:
 
         self.settings = Settings.model_validate(settings_bundle)
 
-        if self.settings.stripe_api_key and _stripe_issue:
+        stripe_issue = fairx_stripe.dependency_issue
+        if self.settings.stripe_api_key and stripe_issue:
             warn(
-                f"{_stripe_issue}. Install 'fairx[stripe]' to use the "
+                f"{stripe_issue}. Install 'fairx[stripe]' to use the "
                 'configured Stripe API key.',
                 category=RuntimeWarning,
                 stacklevel=2,
             )
-        elif not self.settings.stripe_api_key and _stripe_issue is None:
+        elif (
+            not self.settings.stripe_api_key
+            and fairx_stripe.dependency_issue is None
+        ):
             warn(
                 'Stripe API key not provided but package is installed',
                 category=ImportWarning,
@@ -305,8 +295,6 @@ class Client:
         **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
     ) -> stripe.checkout.Session:
         """Create a Convert-priced Checkout Session and return it."""
-        from fairx import stripe as fairx_stripe  # noqa: PLC0415
-
         return fairx_stripe.create_checkout_session(
             client=self,
             source_country=source_country,
@@ -325,8 +313,6 @@ class Client:
         same_currency_policy: SameCurrencyPolicy = 'preserve_source',
     ) -> None:
         """Apply Convert prices to an active Stripe Price."""
-        from fairx import stripe as fairx_stripe  # noqa: PLC0415
-
         fairx_stripe.update_multicurrency_prices(
             client=self,
             price_id=price_id,
