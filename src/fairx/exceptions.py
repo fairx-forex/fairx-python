@@ -168,8 +168,9 @@ class OptimPublicationHistoryError(OptimError):
         """Retain the receipt needed to retry the FairX history write."""
         self.publication = publication
         super().__init__(
-            'Stripe updated the price. Retry optim_record_published_prices '
-            'with the attached publication.'
+            'Stripe updated the price. Retry '
+            'client.optim.record_published_prices with the attached '
+            'publication.'
         )
 
 

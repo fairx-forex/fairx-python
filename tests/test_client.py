@@ -335,7 +335,9 @@ for settings in ({'stripe_api_key': 'test'}, {}):
 assert 'stripe' not in dir(client)
 assert not hasattr(client, 'stripe')
 assert callable(client.convert)
-assert callable(client.optim_record_published_prices)
+assert not any(name.startswith('optim_') for name in dir(client))
+assert client.optim.get_recommendations_for_countries('unused', []) == {}
+assert callable(client.optim.record_published_prices)
 """
     subprocess.run(  # noqa: S603
         [sys.executable, '-c', script, module],

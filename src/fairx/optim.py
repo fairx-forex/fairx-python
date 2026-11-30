@@ -529,7 +529,7 @@ def get_recommendations_for_countries(
     """Retrieve the current recommendation for each country code."""
     countries = dict.fromkeys(_country_code(code) for code in country_codes)
     return {
-        country_code: client.optim_get_recommendation(product_id, country_code)
+        country_code: client.optim.get_recommendation(product_id, country_code)
         for country_code in countries
     }
 
@@ -795,7 +795,7 @@ def record_published_prices(
     for price in publication.prices:
         existing = _find_published_price(client, publication, price)
         if existing is None:
-            existing = client.optim_create_historical_price(
+            existing = client.optim.create_historical_price(
                 publication.product_id,
                 price.price,
                 price.country_code,
@@ -818,7 +818,7 @@ def _find_published_price(
     page = 1
     per_page = 1
     while True:
-        points = client.optim_list_historical_prices(
+        points = client.optim.list_historical_prices(
             publication.product_id,
             page=page,
             per_page=per_page,
@@ -902,7 +902,7 @@ def stripe_create_checkout_session(
         if product_id in recommendations:
             continue
         try:
-            recommendations[product_id] = client.optim_get_recommendation(
+            recommendations[product_id] = client.optim.get_recommendation(
                 product_id, country
             )
         except exceptions.OptimRecommendationNotFoundError as error:
@@ -931,4 +931,4 @@ def create_product_from_stripe(
     """Verify the Stripe product and register merchant-supplied details."""
     stripe_client = fairx_stripe.configured_stripe_client(client)
     stripe_client.v1.products.retrieve(stripe_product_id)
-    return client.optim_create_product(product_name, product_category)
+    return client.optim.create_product(product_name, product_category)

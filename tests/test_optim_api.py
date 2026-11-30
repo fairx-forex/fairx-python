@@ -25,30 +25,30 @@ def client() -> Client:
 @pytest.mark.parametrize('value', ['', 'a' * 256])
 def test_product_name_bounds(client: Client, value: str) -> None:
     with pytest.raises(exceptions.OptimValidationError, match='product_name'):
-        client.optim_create_product(value, 'Software')
+        client.optim.create_product(value, 'Software')
 
 
 @pytest.mark.parametrize('value', ['', 'a' * 121])
 def test_product_category_bounds(client: Client, value: str) -> None:
     with pytest.raises(exceptions.OptimValidationError, match='category'):
-        client.optim_update_product(PRODUCT_ID, product_category=value)
+        client.optim.update_product(PRODUCT_ID, product_category=value)
     with pytest.raises(exceptions.OptimValidationError, match='category'):
-        client.optim_list_products(product_category=value)
+        client.optim.list_products(product_category=value)
 
 
 def test_path_parameters_must_be_valid(client: Client) -> None:
     with pytest.raises(exceptions.OptimValidationError, match='UUID'):
-        client.optim_delete_product('invalid')
+        client.optim.delete_product('invalid')
     with pytest.raises(exceptions.OptimValidationError, match='UUID'):
-        client.optim_get_historical_price(PRODUCT_ID, 'invalid')
+        client.optim.get_historical_price(PRODUCT_ID, 'invalid')
     with pytest.raises(exceptions.OptimValidationError, match='country code'):
-        client.optim_get_recommendation(PRODUCT_ID, 'DE')
+        client.optim.get_recommendation(PRODUCT_ID, 'DE')
 
 
 @pytest.mark.parametrize('count', [True, 1.5])
 def test_counts_must_be_integers(client: Client, count: object) -> None:
     with pytest.raises(exceptions.OptimInvalidCountError):
-        client.optim_update_historical_price(
+        client.optim.update_historical_price(
             PRODUCT_ID,
             PRICE_ID,
             sales_count=count,  # ty: ignore[invalid-argument-type]
@@ -65,8 +65,8 @@ def test_country_codes_are_canonical_on_the_wire(
     niquests_mock.put(
         f'{url}/historical-prices/{PRICE_ID}', json={'country_code': 'USA'}
     ).respond(json={'success': True, 'result': HISTORICAL_PRICE_DATA})
-    client.optim_get_recommendation(PRODUCT_ID, 'deu')
-    client.optim_update_historical_price(
+    client.optim.get_recommendation(PRODUCT_ID, 'deu')
+    client.optim.update_historical_price(
         PRODUCT_ID, PRICE_ID, country_code='usa'
     )
 
@@ -87,17 +87,17 @@ def test_each_collection_exposes_page_metadata_and_independent_sort(
         niquests_mock.get(f'{product}/{path}{query}&country_code=DEU').respond(
             json=optim_page([row], page=2, per_page=1, total=7)
         )
-    products_page = client.optim_list_products_page(
+    products_page = client.optim.list_products_page(
         page=2, per_page=1, search='Plan', order_by_direction='asc'
     )
-    history_page = client.optim_list_historical_prices_page(
+    history_page = client.optim.list_historical_prices_page(
         PRODUCT_ID,
         page=2,
         per_page=1,
         country_code='deu',
         order_by_direction='asc',
     )
-    recommendations_page = client.optim_list_recommendations_page(
+    recommendations_page = client.optim.list_recommendations_page(
         PRODUCT_ID,
         page=2,
         per_page=1,
@@ -124,7 +124,7 @@ def test_empty_recommendations_page_before_total_is_an_error(
         json=optim_page([], per_page=100, total=1)
     )
     with pytest.raises(exceptions.OptimError, match='empty page'):
-        client.optim_get_recommendations(PRODUCT_ID)
+        client.optim.get_recommendations(PRODUCT_ID)
 
 
 @pytest.mark.parametrize(
@@ -157,7 +157,7 @@ def test_api_errors_keep_the_http_response(
         status_code=status, json=body
     )
     with pytest.raises(error_type, match=message) as exc:
-        client.optim_get_product(PRODUCT_ID)
+        client.optim.get_product(PRODUCT_ID)
     assert isinstance(exc.value.__cause__, HTTPError)
     assert exc.value.__cause__.response is not None
     assert exc.value.__cause__.response.status_code == status

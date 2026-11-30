@@ -56,7 +56,7 @@ def test_default_currency_publication(
     monkeypatch.setattr(stripe, 'StripeClient', StripeClient)
     client = Client(api_key='test_fairx', stripe_api_key='sk_test')
     history = Mock(return_value=[])
-    monkeypatch.setattr(client, 'optim_list_historical_prices', history)
+    monkeypatch.setattr(client.optim, 'list_historical_prices', history)
     usd = StripeCurrencyOptionCandidate(
         product_id=PRODUCT_ID,
         currency='usd',
@@ -69,7 +69,7 @@ def test_default_currency_publication(
     if error_message:
         create_history = Mock()
         monkeypatch.setattr(
-            client, 'optim_create_historical_price', create_history
+            client.optim, 'create_historical_price', create_history
         )
         error_type = (
             exceptions.OptimPriceReplacementRequiredError
