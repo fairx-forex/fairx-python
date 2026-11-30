@@ -94,9 +94,3 @@ class ConvertOperations:
     def __init__(self, client: Client) -> None:
         """Bind the conversion operation to the parent client."""
         self.amount = client.convert_amount
-
-    def __call__(
-        self, source_country: str, target_country: str, amount: PositiveFloat
-    ) -> ConvertResponse:
-        """Preserve the original client.convert(...) call."""
-        return self.amount(source_country, target_country, amount)

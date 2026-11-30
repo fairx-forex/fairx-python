@@ -46,7 +46,7 @@ def test_lost_response_reuses_header_and_session_payload(
         lambda *a, **kw: StripeClient(*a, **kw, max_network_retries=0),
     )
     client = Client(api_key='test_fairx', stripe_api_key='sk_test_transport')
-    client.convert = Mock(return_value=Mock(raw_value=25))
+    client.convert.amount = Mock(return_value=Mock(raw_value=25))
     client.optim.get_recommendation = Mock(
         return_value=PriceRecommendation.model_validate(RECOMMENDATION_DEU)
     )

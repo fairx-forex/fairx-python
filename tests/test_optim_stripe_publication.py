@@ -169,7 +169,7 @@ def test_convert_price_update(
     monkeypatch.setattr(stripe, 'StripeClient', StripeClient)
     client = Client(api_key='test', stripe_api_key='sk_test')
     monkeypatch.setattr(
-        client, 'convert', Mock(return_value=Mock(raw_value=9.25))
+        client.convert, 'amount', Mock(return_value=Mock(raw_value=9.25))
     )
 
     def update() -> None:

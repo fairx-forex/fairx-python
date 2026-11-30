@@ -258,7 +258,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
             )
 
         for country in countries:
-            result = client.convert(source_country, country, new_amount)
+            result = client.convert.amount(source_country, country, new_amount)
             country_amounts.append(
                 CountryAmount(country=country, amount=result.raw_value)
             )
@@ -376,7 +376,7 @@ def create_checkout_session(
 
         source_amount = parse_amount_from_stripe(unit_amount, source_currency)
 
-        transaction_amount = client.convert(
+        transaction_amount = client.convert.amount(
             source_country,
             transaction_country,
             source_amount,

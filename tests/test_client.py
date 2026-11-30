@@ -64,13 +64,13 @@ class TestClientMethods:
     def test_convert_with_negative_amount(self) -> None:
         """Validate that negative amounts raise InvalidAmountError"""
         with pytest.raises(exceptions.InvalidAmountError) as exc_info:
-            self.client.convert('USA', 'GBR', -100.0)
+            self.client.convert.amount('USA', 'GBR', -100.0)
         assert str(exc_info.value) == 'Amount must be positive'
 
     def test_convert_with_zero_amount(self) -> None:
         """Validate that zero amounts raise InvalidAmountError"""
         with pytest.raises(exceptions.InvalidAmountError) as exc_info:
-            self.client.convert('USA', 'GBR', 0.0)
+            self.client.convert.amount('USA', 'GBR', 0.0)
         assert str(exc_info.value) == 'Amount must be positive'
 
     def test_convert_with_valid_input(
@@ -92,7 +92,6 @@ class TestClientMethods:
         for operation in (
             self.client.convert.amount,
             self.client.convert_amount,
-            self.client.convert,
         ):
             assert operation('USA', 'GBR', 100).formatted_value == '£75.00'
 
@@ -108,7 +107,7 @@ class TestClientMethods:
             status_code=401,
         )
         with pytest.raises(exceptions.MissingApiKeyError):
-            self.client.convert('USA', 'GBR', 100)
+            self.client.convert.amount('USA', 'GBR', 100)
 
     def test_convert_with_invalid_api_key(
         self,
@@ -122,7 +121,7 @@ class TestClientMethods:
             status_code=401,
         )
         with pytest.raises(exceptions.InvalidApiKeyError):
-            self.client.convert('USA', 'GBR', 100)
+            self.client.convert.amount('USA', 'GBR', 100)
 
     def test_convert_with_expired_api_key(
         self,
@@ -136,7 +135,7 @@ class TestClientMethods:
             status_code=402,
         )
         with pytest.raises(exceptions.ExpiredApiKeyError):
-            self.client.convert('USA', 'GBR', 100)
+            self.client.convert.amount('USA', 'GBR', 100)
 
     def test_convert_with_rate_limit_exceeded(
         self,
@@ -150,7 +149,7 @@ class TestClientMethods:
             status_code=429,
         )
         with pytest.raises(exceptions.RateLimitExceededError):
-            self.client.convert('USA', 'GBR', 100)
+            self.client.convert.amount('USA', 'GBR', 100)
 
     def test_convert_with_invalid_amount(
         self,
@@ -169,7 +168,7 @@ class TestClientMethods:
         with pytest.raises(exceptions.InvalidAmountError):
             # This is a server-side validation error, so we use a valid
             # positive amount to reach the API and trigger the error.
-            self.client.convert('USA', 'GBR', 100)
+            self.client.convert.amount('USA', 'GBR', 100)
 
     def test_convert_with_invalid_source_country(
         self,
@@ -183,7 +182,7 @@ class TestClientMethods:
             status_code=404,
         )
         with pytest.raises(exceptions.InvalidSourceCountryError):
-            self.client.convert('XXX', 'GBR', 100)
+            self.client.convert.amount('XXX', 'GBR', 100)
 
     def test_convert_with_invalid_target_country(
         self,
@@ -197,7 +196,7 @@ class TestClientMethods:
             status_code=404,
         )
         with pytest.raises(exceptions.InvalidTargetCountryError):
-            self.client.convert('USA', 'XXX', 100)
+            self.client.convert.amount('USA', 'XXX', 100)
 
 
 @pytest.mark.parametrize(
@@ -206,7 +205,7 @@ class TestClientMethods:
 def test_invalid_amount_rejected_before_request(amount: float) -> None:
     client = Client(api_key='test')
     with pytest.raises(exceptions.InvalidAmountError):
-        client.convert('USA', 'GBR', amount)
+        client.convert.amount('USA', 'GBR', amount)
 
 
 @pytest.mark.parametrize(
@@ -248,7 +247,7 @@ def test_convert_preserves_http_errors(
     else:
         route.respond(status_code=status, json=body)
     with pytest.raises(exception, match=message) as caught:
-        client.convert('USA', 'GBR', 1)
+        client.convert.amount('USA', 'GBR', 1)
     if exception is not HTTPError:
         assert isinstance(caught.value.__cause__, HTTPError)
 
@@ -363,7 +362,7 @@ for settings in ({'stripe_api_key': 'test'}, {}):
 
 assert not any(n == 'stripe' or n.startswith('stripe_') for n in dir(client))
 assert not hasattr(client, 'stripe')
-assert callable(client.convert)
+assert not callable(client.convert)
 assert client.convert.amount == client.convert_amount
 assert client.optim_get_recommendations_for_countries('unused', []) == {}
 assert client.optim.get_recommendations_for_countries('unused', []) == {}

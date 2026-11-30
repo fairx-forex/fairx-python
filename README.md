@@ -25,7 +25,6 @@ price = client.convert_amount('USA', 'GBR', 100)
 print(price.formatted_value)
 ```
 
-The original `client.convert('USA', 'GBR', 100)` call also works.
 Install the optional Stripe SDK with `uv add 'fairx[stripe]'` to enable
 `client.stripe` and the corresponding `client.stripe_*` shortcuts. Local
 price previews work immediately. Stripe API calls require a Stripe key and a
