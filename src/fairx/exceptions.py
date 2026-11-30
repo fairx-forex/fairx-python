@@ -60,6 +60,14 @@ class StripeInputError(DataValidationError):
     """Parent for exceptions raised for invalid input to Stripe methods"""
 
 
+class StripeInvalidPriceError(StripeInputError):
+    """The Stripe Price cannot accept the requested update."""
+
+
+class StripePriceReplacementRequiredError(StripeInvalidPriceError):
+    """The requested default amount requires a replacement Stripe Price."""
+
+
 class StripeDependencyError(ImportError):
     """The Stripe operation requires the optional SDK dependencies."""
 
@@ -183,7 +191,9 @@ class OptimInvalidPriceError(OptimValidationError):
     """Exception raised for invalid Optim price input"""
 
 
-class OptimPriceReplacementRequiredError(OptimInvalidPriceError):
+class OptimPriceReplacementRequiredError(
+    OptimInvalidPriceError, StripePriceReplacementRequiredError
+):
     """The requested base amount requires a new Stripe Price."""
 
 

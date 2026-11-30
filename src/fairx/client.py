@@ -315,7 +315,7 @@ class Client:
         currency_resolution_strategy: CurrencyResolutionStrategy = 'population_weighted_mean',  # noqa: E501
         same_currency_policy: SameCurrencyPolicy = 'preserve_source',
     ) -> None:
-        """Self wrapper for stripe update"""
+        """Apply Convert prices to an active Stripe Price."""
         from fairx import stripe as fairx_stripe  # noqa: PLC0415
 
         fairx_stripe.update_multicurrency_prices(

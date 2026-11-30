@@ -160,14 +160,8 @@ def update_multicurrency_prices(  # noqa: PLR0913
 
     source_currency = country_to_currency_code(source_country)
 
-    currency_options: dict[
-        str, stripe.params.PriceUpdateParamsCurrencyOptions
-    ] = {
-        source_currency: {
-            'unit_amount': format_amount_for_stripe(
-                new_amount, source_currency
-            ),
-        }
+    amounts = {
+        source_currency: format_amount_for_stripe(new_amount, source_currency)
     }
 
     # Group target countries by their resolved currency
@@ -209,14 +203,39 @@ def update_multicurrency_prices(  # noqa: PLR0913
         resolved = resolve_amounts(
             country_amounts, currency_resolution_strategy
         )
-        currency_options[currency] = {
-            'unit_amount': format_amount_for_stripe(resolved, currency),
-        }
+        amounts[currency] = format_amount_for_stripe(resolved, currency)
 
-    stripe_client.v1.prices.update(
-        price_id,
-        {'currency_options': currency_options},
-    )
+    apply_price_amounts(stripe_client, price_id, amounts)
+
+
+def apply_price_amounts(
+    stripe_client: stripe.StripeClient, price_id: str, amounts: dict[str, int]
+) -> None:
+    """Check the default price before updating additional currencies."""
+    prices = stripe_client.v1.prices
+    current = prices.retrieve(price_id)
+    if not current.active:
+        msg = f'Stripe Price {price_id} is archived'
+        raise exceptions.StripeInvalidPriceError(msg)
+    if current.currency in amounts:
+        default_amount = current.unit_amount_decimal
+        if default_amount is None:
+            default_amount = current.unit_amount
+        if default_amount != amounts[current.currency]:
+            msg = (
+                f'Create a replacement Stripe Price to change the default '
+                f'{current.currency.upper()} amount on {price_id} to '
+                f'{amounts[current.currency]} minor units.'
+            )
+            raise exceptions.StripePriceReplacementRequiredError(msg)
+
+    options: dict[str, stripe.params.PriceUpdateParamsCurrencyOptions] = {
+        currency: {'unit_amount': amount}
+        for currency, amount in amounts.items()
+        if currency != current.currency
+    }
+    if options:
+        prices.update(price_id, {'currency_options': options})
 
 
 def submit_checkout_session(

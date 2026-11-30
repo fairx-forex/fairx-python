@@ -14,7 +14,8 @@ FairX bridges this gap. When you call `update_multicurrency_prices`, this SDK:
 2. Calls FairX to compute a fair price for each target country, denominated in that country's currency.
 3. Groups target countries by their shared currency, because platforms use currency codes as keys; not country codes.
 4. Resolves each currency group down to a single amount using a configurable strategy.
-5. Passes the resolved amounts to the provider or platform in its expected smallest-unit format (cents, pence, etc.); for example, calling `stripe.Price.modify` for Stripe.
+5. Converts the resolved amounts to minor units, checks the Stripe Price's
+   default amount, and updates its additional currency options.
 
 ---
 
@@ -24,7 +25,10 @@ Some target countries share a currency with the source country. For example, the
 
 Without a declared policy, the source-currency entry set from your source price would be silently overwritten by ECU's FairX conversion result, repricing your home market without warning.
 
-The `same_currency_policy` parameter controls what happens:
+The `same_currency_policy` parameter determines the source-currency amount.
+When that currency is the Stripe Price's default, a change requires a new
+Price. The SDK raises `StripePriceReplacementRequiredError` before writing
+any currency options and gives the required amount in minor units.
 
 ### `preserve_source` *(default)*
 
@@ -33,8 +37,7 @@ Target countries whose currency matches the source currency are skipped entirely
 ```python
 # USA ($10.00) → DEU (EUR), ECU (USD collision)
 # Result: eur = €9.20, usd = $10.00 (ECU skipped)
-update_multicurrency_prices(
-    client=client,
+client.stripe_update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='USA',
@@ -53,13 +56,14 @@ update_multicurrency_prices(
 
 ### `reprice_source_target_only`
 
-FairX conversions are run for the same-currency target countries only. The source country itself is excluded from the pool. The results are resolved to a single amount using `currency_resolution_strategy`, and that amount replaces the source-currency slot.
+The SDK converts the same-currency target countries and excludes the source
+country from the pool. It applies `currency_resolution_strategy` to the
+results to determine the requested source-currency amount.
 
 ```python
 # USA ($10.00) → ECU: FairX(USA→ECU) = $7.40
-# Result: usd = $7.40 (derived from ECU alone)
-update_multicurrency_prices(
-    client=client,
+# A $10.00 USD default requires a replacement Price at $7.40.
+client.stripe_update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='USA',
@@ -82,8 +86,7 @@ The source country's original amount is added as an extra data point alongside t
 # ITA (€10.00) → DEU (EUR), FRA (EUR), ESP (EUR): all EUR collision
 # Pool: ITA €10.00, DEU FairX result, FRA FairX result, ESP FairX result
 # Result: eur weighted by population; Italy (~60M) has proportional voice
-update_multicurrency_prices(
-    client=client,
+client.stripe_update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='ITA',
@@ -324,7 +327,12 @@ client = Client(
 
 ### Updating a Stripe price
 
-`stripe_update_multicurrency_prices` accepts a Stripe Price ID, the base amount in your source country's currency (as a plain float; **not** cents), your source country, and the set of target countries you want to price for. It calls FairX for each target, resolves multi-country currency groups, converts all amounts to Stripe's smallest-unit format, and calls `stripe.Price.modify` in a single request.
+Pass the existing Stripe Price ID and the base amount in the source country's
+major currency units. The SDK converts prices for the target markets, applies
+your resolution strategy, and retrieves the Price. If the requested default
+amount differs from the existing one, create a replacement Price and use its ID.
+An archived Price raises `StripeInvalidPriceError`.
+Both price exceptions are available from `fairx.exceptions`.
 
 ```python
 client.stripe_update_multicurrency_prices(
@@ -335,7 +343,9 @@ client.stripe_update_multicurrency_prices(
 )
 ```
 
-The call above sets `usd` to `$29.99`, then derives fair prices for `eur`, `jpy`, `cad`, and `gbp` via FairX. Stripe receives all five currency options in one `Price.modify` call.
+For an active USD Price at $29.99, this call updates the EUR, JPY, CAD, and
+GBP options together. A matching default with no additional currencies
+requires only the Price lookup.
 
 ### Creating a Convert-priced checkout
 

@@ -10,6 +10,7 @@ import stripe
 from stripe import StripeClient
 
 from fairx import Client, StripeCurrencyOptionCandidate, exceptions
+from fairx.models import SameCurrencyPolicy
 from tests.optim_test_fixtures import PRODUCT_ID
 
 
@@ -95,3 +96,97 @@ def test_default_currency_publication(
                 'currency_options[eur][unit_amount]': ['2500']
             }
     assert all(r.url.path == '/v1/prices/price_test' for r in requests)
+
+
+@pytest.mark.parametrize(
+    (
+        'default_amount',
+        'targets',
+        'policy',
+        'expected_error',
+        'expected_options',
+    ),
+    [
+        (1000, {'DEU'}, 'preserve_source', None, {'eur': 925}),
+        (1000, {'ECU'}, 'preserve_source', None, {}),
+        (
+            1200,
+            {'DEU'},
+            'preserve_source',
+            exceptions.StripePriceReplacementRequiredError,
+            {},
+        ),
+        (
+            1000,
+            {'DEU', 'ECU'},
+            'reprice_source_target_only',
+            exceptions.StripePriceReplacementRequiredError,
+            {},
+        ),
+        (
+            925,
+            {'DEU', 'ECU'},
+            'reprice_source_target_only',
+            None,
+            {'eur': 925},
+        ),
+        (
+            None,
+            {'DEU'},
+            'preserve_source',
+            exceptions.StripeInvalidPriceError,
+            {},
+        ),
+    ],
+)
+def test_convert_price_update(
+    monkeypatch: pytest.MonkeyPatch,
+    default_amount: int | None,
+    targets: set[str],
+    policy: SameCurrencyPolicy,
+    expected_error: type[Exception] | None,
+    expected_options: dict[str, int],
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def send(
+        _: httpx.Client, request: httpx.Request, **_options: object
+    ) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                'object': 'price',
+                'id': 'price_test',
+                'currency': 'usd',
+                'active': default_amount is not None,
+                'unit_amount': default_amount,
+                'unit_amount_decimal': str(default_amount or 0),
+            },
+        )
+
+    monkeypatch.setattr(httpx.Client, 'send', send)
+    monkeypatch.setattr(stripe, 'StripeClient', StripeClient)
+    client = Client(api_key='test', stripe_api_key='sk_test')
+    monkeypatch.setattr(
+        client, 'convert', Mock(return_value=Mock(raw_value=9.25))
+    )
+
+    def update() -> None:
+        client.stripe_update_multicurrency_prices(
+            'price_test', 10.0, 'USA', targets, same_currency_policy=policy
+        )
+
+    if expected_error:
+        with pytest.raises(expected_error):
+            update()
+    else:
+        update()
+    assert [request.method for request in requests] == (
+        ['GET', 'POST'] if expected_options else ['GET']
+    )
+    if expected_options:
+        assert parse_qs(requests[1].content.decode()) == {
+            f'currency_options[{currency}][unit_amount]': [str(amount)]
+            for currency, amount in expected_options.items()
+        }
