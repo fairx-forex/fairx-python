@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from importlib.util import find_spec
+from math import isfinite
 from typing import TYPE_CHECKING, Literal
 from warnings import warn
 
@@ -23,6 +24,7 @@ from fairx.models import (
     StripeCurrencyOptionCandidate,
 )
 
+MAX_CONVERT_AMOUNT = 10**12
 _has_stripe = find_spec('stripe') is not None
 
 if TYPE_CHECKING:
@@ -91,6 +93,13 @@ class Client:
         """Convert currency from source to target country"""
         if amount <= 0:
             msg = 'Amount must be positive'
+            raise exceptions.InvalidAmountError(msg)
+        if (
+            isinstance(amount, bool)
+            or amount > MAX_CONVERT_AMOUNT
+            or not isfinite(amount)
+        ):
+            msg = 'Amount must be finite and at most 10^12 source major units'
             raise exceptions.InvalidAmountError(msg)
         response = self.http_client.get(
             f'/v1/convert/{source_country}/{amount}/{target_country}',

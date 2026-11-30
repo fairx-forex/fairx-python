@@ -198,6 +198,15 @@ class TestClientMethods:
 
 
 @pytest.mark.parametrize(
+    'amount', [float('nan'), float('inf'), 10**12 + 1, True]
+)
+def test_invalid_amount_rejected_before_request(amount: float) -> None:
+    client = Client(api_key='test')
+    with pytest.raises(exceptions.InvalidAmountError):
+        client.convert('USA', 'GBR', amount)
+
+
+@pytest.mark.parametrize(
     ('status', 'body', 'exception', 'message'),
     [
         (
