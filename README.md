@@ -337,6 +337,13 @@ client.stripe_update_multicurrency_prices(
 
 The call above sets `usd` to `$29.99`, then derives fair prices for `eur`, `jpy`, `cad`, and `gbp` via FairX. Stripe receives all five currency options in one `Price.modify` call.
 
+### Creating a Convert-priced checkout
+
+Pass each line item's `price_data.unit_amount` in the source currency's
+Stripe minor units. `client.stripe_create_checkout_session` returns the
+Stripe Checkout Session. For hosted checkout, redirect the customer to
+`session.url`.
+
 ### Staged Optim recommendations
 
 For `optim_create_product_from_stripe`, pass the name and category from your

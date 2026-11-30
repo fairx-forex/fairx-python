@@ -320,9 +320,9 @@ class Client:
             *,
             add_metadata: bool = False,
             **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
-        ) -> None:
-            """Self wrapper for stripe create_checkout_session"""
-            fairx_stripe.create_checkout_session(
+        ) -> stripe.checkout.Session:
+            """Create a Convert-priced Checkout Session and return it."""
+            return fairx_stripe.create_checkout_session(
                 client=self,
                 source_country=source_country,
                 transaction_country=transaction_country,
