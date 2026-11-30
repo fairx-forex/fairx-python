@@ -10,34 +10,22 @@ from niquests import Session as NiquestsSession
 
 from fairx import exceptions, optim, stripe as fairx_stripe
 from fairx._http import check_convert_response
+from fairx._stripe_operations import StripeOperations
 from fairx.config import Settings
 from fairx.models import (
-    CheckoutCart,
     ConvertResponse,
-    CurrencyResolutionStrategy,
     HistoricalPricePoint,
     OptimPricePublication,
     OptimProduct,
     PriceRecommendation,
-    SameCurrencyPolicy,
-    StripeCurrencyOptionCandidate,
 )
 
 MAX_CONVERT_AMOUNT = 10**12
 
 if TYPE_CHECKING:
-    import sys
-
     from datetime import datetime
 
-    import stripe
-
     from pydantic.types import PositiveFloat
-
-    if sys.version_info >= (3, 11):
-        from typing import Unpack
-    else:
-        from typing_extensions import Unpack
 
 
 class Client:
@@ -77,6 +65,9 @@ class Client:
                 category=ImportWarning,
                 stacklevel=2,
             )
+
+        if stripe_issue is None:
+            self.stripe = StripeOperations(self)
 
         self.http_client = NiquestsSession(
             base_url=str(self.settings.fairx_url),
@@ -285,104 +276,3 @@ class Client:
     ) -> list[HistoricalPricePoint]:
         """Reconcile a saved publication with FairX history."""
         return optim.record_published_prices(self, publication)
-
-    def stripe_create_checkout_session(
-        self,
-        source_country: str,
-        transaction_country: str,
-        *,
-        add_metadata: bool = False,
-        **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
-    ) -> stripe.checkout.Session:
-        """Create a Convert-priced Checkout Session and return it."""
-        return fairx_stripe.create_checkout_session(
-            client=self,
-            source_country=source_country,
-            transaction_country=transaction_country,
-            add_metadata=add_metadata,
-            **kwargs,
-        )
-
-    def stripe_update_multicurrency_prices(  # noqa: PLR0913
-        self,
-        price_id: str,
-        new_amount: float,
-        source_country: str,
-        target_countries: set[str],
-        currency_resolution_strategy: CurrencyResolutionStrategy = 'population_weighted_mean',  # noqa: E501
-        same_currency_policy: SameCurrencyPolicy = 'preserve_source',
-    ) -> None:
-        """Apply Convert prices to an active Stripe Price."""
-        fairx_stripe.update_multicurrency_prices(
-            client=self,
-            price_id=price_id,
-            new_amount=new_amount,
-            source_country=source_country,
-            target_countries=target_countries,
-            currency_resolution_strategy=currency_resolution_strategy,
-            same_currency_policy=same_currency_policy,
-        )
-
-    def optim_preview_stripe_prices(
-        self,
-        recommendations: list[PriceRecommendation],
-    ) -> list[StripeCurrencyOptionCandidate]:
-        """Resolve caller-held recommendations into Stripe candidates."""
-        return optim.preview_stripe_prices(recommendations)
-
-    def optim_publish_stripe_prices(
-        self,
-        stripe_price_id: str,
-        approved_candidates: list[StripeCurrencyOptionCandidate],
-        *,
-        percent_assigned_variant: float = 100.0,
-    ) -> OptimPricePublication:
-        """Update Stripe and return a receipt for the FairX history job."""
-        return optim.publish_stripe_prices(
-            self,
-            stripe_price_id,
-            approved_candidates,
-            percent_assigned_variant=percent_assigned_variant,
-        )
-
-    def optim_apply_stripe_prices(
-        self,
-        stripe_price_id: str,
-        approved_candidates: list[StripeCurrencyOptionCandidate],
-        *,
-        percent_assigned_variant: float = 100.0,
-    ) -> list[HistoricalPricePoint]:
-        """Apply approved Stripe prices, then record them in FairX."""
-        return optim.apply_stripe_prices(
-            client=self,
-            stripe_price_id=stripe_price_id,
-            approved_candidates=approved_candidates,
-            percent_assigned_variant=percent_assigned_variant,
-        )
-
-    def optim_stripe_create_checkout_session(
-        self,
-        cart: CheckoutCart,
-        **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
-    ) -> stripe.checkout.Session:
-        """Create a Stripe checkout session priced by FairX."""
-        return optim.stripe_create_checkout_session(
-            client=self,
-            cart=cart,
-            **kwargs,
-        )
-
-    def optim_create_product_from_stripe(
-        self,
-        stripe_product_id: str,
-        product_category: str,
-        *,
-        product_name: str,
-    ) -> OptimProduct:
-        """Register a verified Stripe product with your catalogue name."""
-        return optim.create_product_from_stripe(
-            client=self,
-            stripe_product_id=stripe_product_id,
-            product_category=product_category,
-            product_name=product_name,
-        )

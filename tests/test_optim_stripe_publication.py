@@ -77,12 +77,12 @@ def test_default_currency_publication(
             else exceptions.OptimInvalidPriceError
         )
         with pytest.raises(error_type, match=error_message):
-            client.optim_apply_stripe_prices('price_test', candidates)
+            client.stripe.optim_apply_prices('price_test', candidates)
         assert [r.method for r in requests] == ['GET']
         history.assert_not_called()
         create_history.assert_not_called()
     else:
-        publication = client.optim_publish_stripe_prices(
+        publication = client.stripe.optim_publish_prices(
             'price_test', candidates
         )
         assert [p.country_code for p in publication.prices] == (
@@ -173,7 +173,7 @@ def test_convert_price_update(
     )
 
     def update() -> None:
-        client.stripe_update_multicurrency_prices(
+        client.stripe.update_multicurrency_prices(
             'price_test', 10.0, 'USA', targets, same_currency_policy=policy
         )
 

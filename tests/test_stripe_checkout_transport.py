@@ -81,10 +81,10 @@ def test_lost_response_reuses_header_and_session_payload(
 
     def checkout() -> stripe.checkout.Session:
         if pricing == 'optim':
-            return client.optim_stripe_create_checkout_session(
+            return client.stripe.optim_create_checkout_session(
                 cart, mode='payment', **options
             )
-        return client.stripe_create_checkout_session(
+        return client.stripe.create_checkout_session(
             'USA',
             'DEU',
             line_items=items,

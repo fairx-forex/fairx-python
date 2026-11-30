@@ -37,7 +37,7 @@ Target countries whose currency matches the source currency are skipped entirely
 ```python
 # USA ($10.00) → DEU (EUR), ECU (USD collision)
 # Result: eur = €9.20, usd = $10.00 (ECU skipped)
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='USA',
@@ -63,7 +63,7 @@ results to determine the requested source-currency amount.
 ```python
 # USA ($10.00) → ECU: FairX(USA→ECU) = $7.40
 # A $10.00 USD default requires a replacement Price at $7.40.
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='USA',
@@ -86,7 +86,7 @@ The source country's original amount is added as an extra data point alongside t
 # ITA (€10.00) → DEU (EUR), FRA (EUR), ESP (EUR): all EUR collision
 # Pool: ITA €10.00, DEU FairX result, FRA FairX result, ESP FairX result
 # Result: eur weighted by population; Italy (~60M) has proportional voice
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='ITA',
@@ -335,7 +335,7 @@ An archived Price raises `StripeInvalidPriceError`.
 Both price exceptions are available from `fairx.exceptions`.
 
 ```python
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_1Abc123',
     new_amount=29.99,
     source_country='USA',
@@ -350,13 +350,13 @@ requires only the Price lookup.
 ### Creating a Convert-priced checkout
 
 Pass each line item's `price_data.unit_amount` in the source currency's
-Stripe minor units. `client.stripe_create_checkout_session` returns the
+Stripe minor units. `client.stripe.create_checkout_session` returns the
 Stripe Checkout Session. For hosted checkout, redirect the customer to
 `session.url`.
 
 ### Staged Optim recommendations
 
-For `optim_create_product_from_stripe`, pass the name and category from your
+For `client.stripe.optim_create_product`, pass the name and category from your
 own catalogue, including the required `product_name` keyword. The SDK checks
 that your Stripe credentials can read the product, then sends only those two
 catalogue fields to FairX. For checkout, use a country your customer supplied
@@ -370,13 +370,13 @@ recommendations_by_country = client.optim_get_recommendations_for_countries(
     'fairx_product_id',
     ['DEU', 'FRA', 'JPN'],
 )
-candidates = client.optim_preview_stripe_prices(
+candidates = client.stripe.optim_preview_prices(
     list(recommendations_by_country.values())
 )
 
 # Load only candidates confirmed by your review flow.
 approved_candidates = load_approved_candidates('release-2025-03')
-client.optim_apply_stripe_prices(
+client.stripe.optim_apply_prices(
     'price_1Abc123',
     approved_candidates,
 )
@@ -399,10 +399,10 @@ Each confirmed publication records the approved charge for each country at
 the time Stripe confirmed it. Two releases can set the same price. Recording
 both preserves their order if an intervening price reaches FairX late.
 
-If Stripe succeeds and writing history fails, `optim_apply_stripe_prices`
+If Stripe succeeds and writing history fails, `client.stripe.optim_apply_prices`
 raises `fairx.exceptions.OptimPublicationHistoryError`. Save
 `error.publication.model_dump_json()` with the release. To use a separate
-history worker, call `optim_publish_stripe_prices` and save the receipt it
+history worker, call `client.stripe.optim_publish_prices` and save the receipt it
 returns. The worker needs only FairX credentials.
 
 ```python
@@ -416,7 +416,7 @@ Run one history job per receipt at a time. A retry looks up observations at
 the original publication time, including when FairX committed a write but
 the response was lost. It makes no Stripe request.
 
-`optim_stripe_create_checkout_session` creates a one-time Stripe Checkout Session priced by FairX for one customer country (two- or three-letter code). Keep your own Stripe-to-FairX product mapping, load it into a `ProductMapping` once, and turn the Stripe product IDs from the checkout request into a validated `CheckoutCart` with `build_checkout_cart`. Repeated IDs add quantity. FairX builds the line items, so do not pass `line_items`, `currency` or `unit_amount`.
+`client.stripe.optim_create_checkout_session` creates a one-time Stripe Checkout Session priced by FairX for one customer country (two- or three-letter code). Keep your own Stripe-to-FairX product mapping, load it into a `ProductMapping` once, and turn the Stripe product IDs from the checkout request into a validated `CheckoutCart` with `build_checkout_cart`. Repeated IDs add quantity. FairX builds the line items, so do not pass `line_items`, `currency` or `unit_amount`.
 
 ```python
 from fairx import ProductMapping, build_checkout_cart
@@ -425,7 +425,7 @@ mapping = ProductMapping(stripe_to_fairx={'prod_ABC': '<fairx-product-id>'})
 cart = build_checkout_cart('DEU', ['prod_ABC', 'prod_ABC'], mapping)
 
 # Use an attempt ID stored with the order before the first request.
-session = client.optim_stripe_create_checkout_session(
+session = client.stripe.optim_create_checkout_session(
     cart,
     mode='payment',
     idempotency_key=checkout_attempt_id,
@@ -449,7 +449,7 @@ A cart holds 1 to 100 items, the Stripe limit for `payment` mode. The SDK reads 
 #### With explicit policy and strategy
 
 ```python
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_1Abc123',
     new_amount=29.99,
     source_country='USA',
@@ -468,7 +468,11 @@ Stripe requires amounts for zero-decimal currencies (JPY, KRW, etc.) to be passe
 FairX imports its Stripe adapter at startup when Stripe is installed.
 If you supply a Stripe key to `Client` or set `STRIPE_API_KEY` and the
 adapter cannot load, `Client` warns you to install `fairx[stripe]`.
-You can still use Convert and Optim with your FairX key.
+A core-only client exposes Convert and Optim. With the Stripe extra installed,
+`client.stripe.optim_preview_prices` can calculate a preview locally.
+Supplying a Stripe key enables the checkout, product, and price publication
+operations under `client.stripe`. The FairX history worker needs only
+`client.optim_record_published_prices` and a FairX key.
 
 ---
 
@@ -482,7 +486,7 @@ client = Client(
     stripe_api_key='sk_live_...',
 )
 
-client.stripe_update_multicurrency_prices(
+client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
     new_amount=10.00,
     source_country='USA',

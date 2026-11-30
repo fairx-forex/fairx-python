@@ -81,16 +81,32 @@ def require_stripe() -> None:
         raise exceptions.StripeDependencyError from _import_error
 
 
+def create_http_transport() -> stripe.HTTPXClient:
+    """Initialise Stripe's transport without making an API request."""
+    require_stripe()
+    try:
+        return stripe.HTTPXClient(allow_sync_methods=True)
+    except ImportError as error:
+        raise exceptions.StripeDependencyError from error
+
+
 def get_stripe_client(api_key: str | None) -> stripe.StripeClient:
-    """Get a Stripe client instance with the given API key"""
+    """Get a Stripe client instance with the given API key."""
     require_stripe()
     if not api_key:
         raise exceptions.StripeMissingApiKeyError
-    try:
-        http_client = stripe.HTTPXClient(allow_sync_methods=True)
-    except ImportError as error:
-        raise exceptions.StripeDependencyError from error
-    return stripe.StripeClient(api_key, http_client=http_client)
+    return stripe.StripeClient(api_key, http_client=create_http_transport())
+
+
+def configured_stripe_client(client: Client) -> stripe.StripeClient:
+    """Use this FairX client's validated transport and current Stripe key."""
+    require_stripe()
+    if not (key := client.settings.stripe_api_key):
+        raise exceptions.StripeMissingApiKeyError
+    transport = client.stripe._transport  # noqa: SLF001
+    if transport is None:
+        raise exceptions.StripeDependencyError
+    return stripe.StripeClient(key, http_client=transport)
 
 
 def resolve_amounts(
@@ -181,7 +197,7 @@ def update_multicurrency_prices(  # noqa: PLR0913
     the Stripe price with currency-specific pricing options. All amounts are
     automatically converted to Stripe's smallest currency units (cents).
     """
-    stripe_client = get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = configured_stripe_client(client)
 
     source_currency = stripe_currency_for_country(source_country)
 
@@ -299,10 +315,10 @@ def _checkout_currencies(
 
 
 def create_checkout_session(
-    *,
     client: Client,
     source_country: str,
     transaction_country: str,
+    *,
     add_metadata: bool = False,
     **kwargs: Unpack[CheckoutCreateParams],
 ) -> stripe.checkout.Session:
@@ -313,7 +329,7 @@ def create_checkout_session(
     creates a Stripe checkout session with the converted amount. The amount is
     automatically converted to Stripe's smallest currency unit (cents).
     """
-    stripe_client = get_stripe_client(client.settings.stripe_api_key)
+    stripe_client = configured_stripe_client(client)
 
     if not (line_items := kwargs.get('line_items')):
         raise exceptions.StripeLineItemsMissingError

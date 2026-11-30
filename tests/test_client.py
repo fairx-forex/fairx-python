@@ -250,6 +250,48 @@ def test_convert_preserves_http_errors(
         assert isinstance(caught.value.__cause__, HTTPError)
 
 
+def test_stripe_namespace_matches_each_clients_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv('STRIPE_API_KEY', raising=False)
+    preview = Client(api_key='test')
+    configured = Client(api_key='test', stripe_api_key='sk_test')
+    monkeypatch.setenv('STRIPE_API_KEY', 'sk_env')
+    from_env = Client(api_key='test')
+    remote_operations = {
+        'create_checkout_session',
+        'update_multicurrency_prices',
+        'optim_publish_prices',
+        'optim_apply_prices',
+        'optim_create_checkout_session',
+        'optim_create_product',
+    }
+    for client in (preview, configured, from_env):
+        assert {name for name in dir(client) if 'stripe' in name} == {'stripe'}
+        assert client.stripe.optim_preview_prices([]) == []
+    for name in remote_operations:
+        assert name not in dir(preview.stripe)
+        assert not hasattr(preview.stripe, name)
+        assert callable(getattr(configured.stripe, name))
+        assert callable(getattr(from_env.stripe, name))
+
+
+def test_stripe_transport_missing_keeps_only_local_preview() -> None:
+    script = """import sys
+import warnings
+from fairx import Client
+
+sys.modules['httpx'] = sys.modules['httpx2'] = None
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter('always')
+    client = Client(api_key='test', stripe_api_key='sk_test')
+assert any('HTTP transport' in str(item.message) for item in caught)
+assert client.stripe.optim_preview_prices([]) == []
+assert not hasattr(client.stripe, 'create_checkout_session')
+"""
+    subprocess.run([sys.executable, '-c', script], check=True)  # noqa: S603
+
+
 def test_stripe_adapter_loaded_at_startup() -> None:
     script = """import sys
 from fairx import Client
@@ -273,7 +315,7 @@ import warnings
 if sys.argv[1] == 'missing':
     sys.modules['stripe'] = None
 
-from fairx import Client, exceptions
+from fairx import Client
 
 os.environ.pop('STRIPE_API_KEY', None)
 with warnings.catch_warnings():
@@ -290,18 +332,10 @@ for settings in ({'stripe_api_key': 'test'}, {}):
     assert caught[0].category is RuntimeWarning
     assert 'fairx[stripe]' in str(caught[0].message)
 
-for operation, args in (
-    (client.stripe_create_checkout_session, ('USA', 'GBR')),
-    (client.optim_preview_stripe_prices, ([],)),
-    (client.optim_publish_stripe_prices, ('price_test', [])),
-):
-    try:
-        operation(*args)
-    except exceptions.StripeDependencyError as error:
-        assert 'fairx[stripe]' in str(error)
-        assert isinstance(error.__cause__, ImportError)
-    else:
-        raise AssertionError('Expected a Stripe dependency error')
+assert 'stripe' not in dir(client)
+assert not hasattr(client, 'stripe')
+assert callable(client.convert)
+assert callable(client.optim_record_published_prices)
 """
     subprocess.run(  # noqa: S603
         [sys.executable, '-c', script, module],

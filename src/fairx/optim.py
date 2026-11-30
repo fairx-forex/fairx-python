@@ -569,9 +569,16 @@ def _stripe_currency_for_country(country_code: str) -> str:
 class StripeOptimAdapter:
     """Stripe implementation of the FairX pricing provider interface."""
 
-    def __init__(self, api_key: str | None) -> None:
-        """Create an adapter backed by the configured Stripe client."""
-        self._stripe_client = fairx_stripe.get_stripe_client(api_key)
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        sdk: stripe.StripeClient | None = None,
+    ) -> None:
+        """Use an existing Stripe client or initialise one from a key."""
+        self._stripe_client = (
+            sdk if sdk is not None else fairx_stripe.get_stripe_client(api_key)
+        )
 
     def preview(
         self, recommendations: list[PriceRecommendation]
@@ -769,9 +776,9 @@ def publish_stripe_prices(
             PublishedCountryPrice(country_code=code, price=price)
             for code in candidate.countries
         )
-    StripeOptimAdapter(client.settings.stripe_api_key).apply(
-        candidates, provider_price_id=stripe_price_id
-    )
+    StripeOptimAdapter(
+        sdk=fairx_stripe.configured_stripe_client(client)
+    ).apply(candidates, provider_price_id=stripe_price_id)
     return OptimPricePublication(
         product_id=candidates[0].product_id,
         published_at=datetime.now(timezone.utc),
@@ -885,7 +892,9 @@ def stripe_create_checkout_session(
     fairx_stripe.require_stripe()
     country = cart.country_code
     _stripe_currency_for_country(country)
-    adapter = StripeOptimAdapter(client.settings.stripe_api_key)
+    adapter = StripeOptimAdapter(
+        sdk=fairx_stripe.configured_stripe_client(client)
+    )
 
     recommendations: dict[str, PriceRecommendation] = {}
     for item in cart.items:
@@ -920,8 +929,6 @@ def create_product_from_stripe(
     product_name: str,
 ) -> OptimProduct:
     """Verify the Stripe product and register merchant-supplied details."""
-    stripe_client = fairx_stripe.get_stripe_client(
-        client.settings.stripe_api_key
-    )
+    stripe_client = fairx_stripe.configured_stripe_client(client)
     stripe_client.v1.products.retrieve(stripe_product_id)
     return client.optim_create_product(product_name, product_category)
