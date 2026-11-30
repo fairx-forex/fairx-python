@@ -245,9 +245,9 @@ def create_historical_price(  # noqa: PLR0913
     product_id: str,
     price: float,
     country_code: str,
-    *,
     start_date: str | datetime,
     percent_assigned_variant: float,
+    *,
     impression_count: int | None = None,
     sales_count: int | None = None,
 ) -> HistoricalPricePoint:
@@ -520,3 +520,31 @@ def _find_published_price(
             per_page = OPTIM_MAX_PER_PAGE
         else:
             page += 1
+
+
+class OptimOperations:
+    """FairX product, historical price, and recommendation operations."""
+
+    def __init__(self, client: Client) -> None:
+        """Bind this namespace to the parent client's operations."""
+        self.create_product = client.optim_create_product
+        self.list_products_page = client.optim_list_products_page
+        self.list_products = client.optim_list_products
+        self.get_product = client.optim_get_product
+        self.update_product = client.optim_update_product
+        self.delete_product = client.optim_delete_product
+        self.create_historical_price = client.optim_create_historical_price
+        self.list_historical_prices_page = (
+            client.optim_list_historical_prices_page
+        )
+        self.list_historical_prices = client.optim_list_historical_prices
+        self.get_historical_price = client.optim_get_historical_price
+        self.update_historical_price = client.optim_update_historical_price
+        self.delete_historical_price = client.optim_delete_historical_price
+        self.list_recommendations_page = client.optim_list_recommendations_page
+        self.get_recommendations = client.optim_get_recommendations
+        self.get_recommendation = client.optim_get_recommendation
+        self.get_recommendations_for_countries = (
+            client.optim_get_recommendations_for_countries
+        )
+        self.record_published_prices = client.optim_record_published_prices

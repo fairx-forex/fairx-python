@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from functools import partial
 from statistics import median
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -741,3 +742,27 @@ def optim_create_product(
     stripe_client = configured_stripe_client(client)
     stripe_client.v1.products.retrieve(stripe_product_id)
     return client.optim.create_product(product_name, product_category)
+
+
+class StripeOperations:
+    """Preview prices locally and use Stripe services when configured."""
+
+    optim_preview_prices = staticmethod(optim_preview_prices)
+
+    def __init__(
+        self, client: Client, transport: stripe.HTTPXClient | None
+    ) -> None:
+        """Bind remote operations when Stripe can send requests."""
+        self._transport = transport
+        if transport is None:
+            return
+        self.create_checkout_session = partial(create_checkout_session, client)
+        self.update_multicurrency_prices = partial(
+            update_multicurrency_prices, client
+        )
+        self.optim_publish_prices = partial(optim_publish_prices, client)
+        self.optim_apply_prices = partial(optim_apply_prices, client)
+        self.optim_create_checkout_session = partial(
+            optim_create_checkout_session, client
+        )
+        self.optim_create_product = partial(optim_create_product, client)

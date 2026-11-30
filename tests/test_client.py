@@ -89,9 +89,12 @@ class TestClientMethods:
             },
             status_code=200,
         )
-        assert (
-            self.client.convert('USA', 'GBR', 100).formatted_value == '£75.00'
-        )
+        for operation in (
+            self.client.convert.amount,
+            self.client.convert_amount,
+            self.client.convert,
+        ):
+            assert operation('USA', 'GBR', 100).formatted_value == '£75.00'
 
     def test_convert_with_missing_api_key(
         self,
@@ -267,13 +270,36 @@ def test_stripe_namespace_matches_each_clients_configuration(
         'optim_create_product',
     }
     for client in (preview, configured, from_env):
-        assert {name for name in dir(client) if 'stripe' in name} == {'stripe'}
-        assert client.stripe.optim_preview_prices([]) == []
+        expected = {'optim_preview_prices'}
+        if client is not preview:
+            expected |= remote_operations
+        assert {
+            n for n in dir(client.stripe) if not n.startswith('_')
+        } == expected
+        assert {n for n in dir(client) if n.startswith('stripe_')} == {
+            f'stripe_{name}' for name in expected
+        }
+        for name in expected:
+            assert getattr(client, f'stripe_{name}') is getattr(
+                client.stripe, name
+            )
+        assert client.stripe_optim_preview_prices([]) == []
     for name in remote_operations:
-        assert name not in dir(preview.stripe)
         assert not hasattr(preview.stripe, name)
-        assert callable(getattr(configured.stripe, name))
-        assert callable(getattr(from_env.stripe, name))
+        assert not hasattr(preview, f'stripe_{name}')
+
+
+@pytest.mark.parametrize('namespace', ['convert', 'optim'])
+def test_core_shortcuts_match_namespace(namespace: str) -> None:
+    client = Client(api_key='test')
+    group = getattr(client, namespace)
+    operations = {name for name in dir(group) if not name.startswith('_')}
+    assert operations
+    assert {
+        name for name in dir(client) if name.startswith(f'{namespace}_')
+    } == {f'{namespace}_{name}' for name in operations}
+    for name in operations:
+        assert getattr(group, name) == getattr(client, f'{namespace}_{name}')
 
 
 def test_stripe_transport_missing_keeps_only_local_preview() -> None:
@@ -287,6 +313,9 @@ with warnings.catch_warnings(record=True) as caught:
     client = Client(api_key='test', stripe_api_key='sk_test')
 assert any('HTTP transport' in str(item.message) for item in caught)
 assert client.stripe.optim_preview_prices([]) == []
+assert {n for n in dir(client) if n.startswith('stripe_')} == {
+    'stripe_optim_preview_prices'
+}
 assert not hasattr(client.stripe, 'create_checkout_session')
 """
     subprocess.run([sys.executable, '-c', script], check=True)  # noqa: S603
@@ -332,10 +361,11 @@ for settings in ({'stripe_api_key': 'test'}, {}):
     assert caught[0].category is RuntimeWarning
     assert 'fairx[stripe]' in str(caught[0].message)
 
-assert 'stripe' not in dir(client)
+assert not any(n == 'stripe' or n.startswith('stripe_') for n in dir(client))
 assert not hasattr(client, 'stripe')
 assert callable(client.convert)
-assert not any(name.startswith('optim_') for name in dir(client))
+assert client.convert.amount == client.convert_amount
+assert client.optim_get_recommendations_for_countries('unused', []) == {}
 assert client.optim.get_recommendations_for_countries('unused', []) == {}
 assert callable(client.optim.record_published_prices)
 """

@@ -4,6 +4,33 @@ FairX converts prices between regional markets based on the real buying power of
 
 ---
 
+## Calling the API
+
+Install the core SDK with `uv add fairx` and set `FAIRX_API_KEY`. Each
+operation has a namespaced method and a prefixed shortcut on the same client.
+
+| Module | Namespaced method | Shortcut |
+| --- | --- | --- |
+| `fairx.convert` | `client.convert.amount` | `client.convert_amount` |
+| `fairx.optim` | `client.optim.list_products` | `client.optim_list_products` |
+| `fairx.stripe` | `client.stripe.optim_apply_prices` | `client.stripe_optim_apply_prices` |
+
+This converts a US price of 100 dollars to a UK price in pounds.
+
+```python
+from fairx import Client
+
+client = Client()
+price = client.convert_amount('USA', 'GBR', 100)
+print(price.formatted_value)
+```
+
+The original `client.convert('USA', 'GBR', 100)` call also works.
+Install the optional Stripe SDK with `uv add 'fairx[stripe]'` to enable
+`client.stripe` and the corresponding `client.stripe_*` shortcuts. Local
+price previews work immediately. Stripe API calls require a Stripe key and a
+working HTTP transport.
+
 ## Why this integration exists
 
 Payment providers and e-commerce platforms work with **currency codes** (ISO 4217: `usd`, `eur`, `jpy`). FairX is a pricing engine that works with **country codes** (ISO 3166-1 alpha-3: `USA`, `DEU`, `JPN`). The difference matters: a currency code tells you what denomination to charge in, but it says nothing about whether that amount is fair to the customer paying it.
