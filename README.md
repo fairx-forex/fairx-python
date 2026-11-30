@@ -360,16 +360,17 @@ uv add 'fairx[stripe]'
 
 ### Configuration
 
-Pass your Stripe secret key alongside your FairX API key when constructing the client. Both can also be provided via environment variables (`FAIRX_API_KEY`, `STRIPE_API_KEY`):
+Set `FAIRX_API_KEY` and `STRIPE_API_KEY` in your environment before starting
+Python. For the examples below, use a Stripe test secret key (`sk_test_…`)
+and a Price ID from the same Stripe sandbox.
 
 ```python
 from fairx import Client
 
-client = Client(
-    api_key='your_fairx_api_key',
-    stripe_api_key='sk_live_...',
-)
+client = Client()
 ```
+
+You can also pass the keys to `Client` as `api_key` and `stripe_api_key`.
 
 ### Updating a Stripe price
 
@@ -524,13 +525,13 @@ operations under `client.stripe`. The FairX history worker needs only
 
 ## Quick start
 
+Install `fairx[stripe]` and set both keys as described under
+[Configuration](#configuration). Replace `price_xxx` with your test Price ID.
+
 ```python
 from fairx import Client
 
-client = Client(
-    api_key='your_fairx_api_key',
-    stripe_api_key='sk_live_...',
-)
+client = Client()
 
 client.stripe.update_multicurrency_prices(
     price_id='price_xxx',
