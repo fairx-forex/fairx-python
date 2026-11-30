@@ -306,7 +306,7 @@ available filters and sort fields.
 Install the SDK with the Stripe extra:
 
 ```bash
-pip install fairx[stripe]
+uv add 'fairx[stripe]'
 ```
 
 ### Configuration
@@ -452,9 +452,11 @@ client.stripe_update_multicurrency_prices(
 
 Stripe requires amounts for zero-decimal currencies (JPY, KRW, etc.) to be passed as whole units rather than cents. The SDK handles this automatically; pass `new_amount` as the face value in all cases.
 
-### Stripe API key not installed
+### Optional Stripe dependency
 
-If the `stripe` package is not installed, the Stripe-specific methods are unavailable and the `Client` constructor will emit an `ImportWarning` if a `stripe_api_key` is provided.
+The core client loads the Stripe integration when you call a Stripe method.
+If the required Stripe dependencies are missing, install `fairx[stripe]` in
+the application's environment.
 
 ---
 

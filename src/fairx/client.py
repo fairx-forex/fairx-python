@@ -30,9 +30,6 @@ HTTP_STATUS_TOO_MANY_REQUESTS = 429
 HTTP_STATUS_UNPROCESSABLE_ENTITY = 422
 _has_stripe = find_spec('stripe') is not None
 
-if _has_stripe:
-    from fairx import stripe as fairx_stripe
-
 if TYPE_CHECKING:
     import sys
 
@@ -41,6 +38,8 @@ if TYPE_CHECKING:
     import stripe
 
     from pydantic.types import PositiveFloat
+
+    from fairx import stripe as fairx_stripe
 
     if sys.version_info >= (3, 11):
         from typing import Unpack
@@ -311,105 +310,107 @@ class Client:
         """Reconcile a saved publication with FairX history."""
         return optim.record_published_prices(self, publication)
 
-    if _has_stripe:
+    def stripe_create_checkout_session(
+        self,
+        source_country: str,
+        transaction_country: str,
+        *,
+        add_metadata: bool = False,
+        **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
+    ) -> stripe.checkout.Session:
+        """Create a Convert-priced Checkout Session and return it."""
+        from fairx import stripe as fairx_stripe  # noqa: PLC0415
 
-        def stripe_create_checkout_session(
-            self,
-            source_country: str,
-            transaction_country: str,
-            *,
-            add_metadata: bool = False,
-            **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
-        ) -> stripe.checkout.Session:
-            """Create a Convert-priced Checkout Session and return it."""
-            return fairx_stripe.create_checkout_session(
-                client=self,
-                source_country=source_country,
-                transaction_country=transaction_country,
-                add_metadata=add_metadata,
-                **kwargs,
-            )
+        return fairx_stripe.create_checkout_session(
+            client=self,
+            source_country=source_country,
+            transaction_country=transaction_country,
+            add_metadata=add_metadata,
+            **kwargs,
+        )
 
-        def stripe_update_multicurrency_prices(  # noqa: PLR0913
-            self,
-            price_id: str,
-            new_amount: float,
-            source_country: str,
-            target_countries: set[str],
-            currency_resolution_strategy: CurrencyResolutionStrategy = 'population_weighted_mean',  # noqa: E501
-            same_currency_policy: SameCurrencyPolicy = 'preserve_source',
-        ) -> None:
-            """Self wrapper for stripe update"""
-            fairx_stripe.update_multicurrency_prices(
-                client=self,
-                price_id=price_id,
-                new_amount=new_amount,
-                source_country=source_country,
-                target_countries=target_countries,
-                currency_resolution_strategy=currency_resolution_strategy,
-                same_currency_policy=same_currency_policy,
-            )
+    def stripe_update_multicurrency_prices(  # noqa: PLR0913
+        self,
+        price_id: str,
+        new_amount: float,
+        source_country: str,
+        target_countries: set[str],
+        currency_resolution_strategy: CurrencyResolutionStrategy = 'population_weighted_mean',  # noqa: E501
+        same_currency_policy: SameCurrencyPolicy = 'preserve_source',
+    ) -> None:
+        """Self wrapper for stripe update"""
+        from fairx import stripe as fairx_stripe  # noqa: PLC0415
 
-        def optim_preview_stripe_prices(
-            self,
-            recommendations: list[PriceRecommendation],
-        ) -> list[StripeCurrencyOptionCandidate]:
-            """Resolve caller-held recommendations into Stripe candidates."""
-            return optim.preview_stripe_prices(recommendations)
+        fairx_stripe.update_multicurrency_prices(
+            client=self,
+            price_id=price_id,
+            new_amount=new_amount,
+            source_country=source_country,
+            target_countries=target_countries,
+            currency_resolution_strategy=currency_resolution_strategy,
+            same_currency_policy=same_currency_policy,
+        )
 
-        def optim_publish_stripe_prices(
-            self,
-            stripe_price_id: str,
-            approved_candidates: list[StripeCurrencyOptionCandidate],
-            *,
-            percent_assigned_variant: float = 100.0,
-        ) -> OptimPricePublication:
-            """Update Stripe and return a receipt for the FairX history job."""
-            return optim.publish_stripe_prices(
-                self,
-                stripe_price_id,
-                approved_candidates,
-                percent_assigned_variant=percent_assigned_variant,
-            )
+    def optim_preview_stripe_prices(
+        self,
+        recommendations: list[PriceRecommendation],
+    ) -> list[StripeCurrencyOptionCandidate]:
+        """Resolve caller-held recommendations into Stripe candidates."""
+        return optim.preview_stripe_prices(recommendations)
 
-        def optim_apply_stripe_prices(
+    def optim_publish_stripe_prices(
+        self,
+        stripe_price_id: str,
+        approved_candidates: list[StripeCurrencyOptionCandidate],
+        *,
+        percent_assigned_variant: float = 100.0,
+    ) -> OptimPricePublication:
+        """Update Stripe and return a receipt for the FairX history job."""
+        return optim.publish_stripe_prices(
             self,
-            stripe_price_id: str,
-            approved_candidates: list[StripeCurrencyOptionCandidate],
-            *,
-            percent_assigned_variant: float = 100.0,
-        ) -> list[HistoricalPricePoint]:
-            """Apply approved Stripe prices, then record them in FairX."""
-            return optim.apply_stripe_prices(
-                client=self,
-                stripe_price_id=stripe_price_id,
-                approved_candidates=approved_candidates,
-                percent_assigned_variant=percent_assigned_variant,
-            )
+            stripe_price_id,
+            approved_candidates,
+            percent_assigned_variant=percent_assigned_variant,
+        )
 
-        def optim_stripe_create_checkout_session(
-            self,
-            cart: CheckoutCart,
-            **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
-        ) -> stripe.checkout.Session:
-            """Create a Stripe checkout session priced by FairX."""
-            return optim.stripe_create_checkout_session(
-                client=self,
-                cart=cart,
-                **kwargs,
-            )
+    def optim_apply_stripe_prices(
+        self,
+        stripe_price_id: str,
+        approved_candidates: list[StripeCurrencyOptionCandidate],
+        *,
+        percent_assigned_variant: float = 100.0,
+    ) -> list[HistoricalPricePoint]:
+        """Apply approved Stripe prices, then record them in FairX."""
+        return optim.apply_stripe_prices(
+            client=self,
+            stripe_price_id=stripe_price_id,
+            approved_candidates=approved_candidates,
+            percent_assigned_variant=percent_assigned_variant,
+        )
 
-        def optim_create_product_from_stripe(
-            self,
-            stripe_product_id: str,
-            product_category: str,
-            *,
-            product_name: str,
-        ) -> OptimProduct:
-            """Register a verified Stripe product with your catalogue name."""
-            return optim.create_product_from_stripe(
-                client=self,
-                stripe_product_id=stripe_product_id,
-                product_category=product_category,
-                product_name=product_name,
-            )
+    def optim_stripe_create_checkout_session(
+        self,
+        cart: CheckoutCart,
+        **kwargs: Unpack[fairx_stripe.CheckoutCreateParams],
+    ) -> stripe.checkout.Session:
+        """Create a Stripe checkout session priced by FairX."""
+        return optim.stripe_create_checkout_session(
+            client=self,
+            cart=cart,
+            **kwargs,
+        )
+
+    def optim_create_product_from_stripe(
+        self,
+        stripe_product_id: str,
+        product_category: str,
+        *,
+        product_name: str,
+    ) -> OptimProduct:
+        """Register a verified Stripe product with your catalogue name."""
+        return optim.create_product_from_stripe(
+            client=self,
+            stripe_product_id=stripe_product_id,
+            product_category=product_category,
+            product_name=product_name,
+        )

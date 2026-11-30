@@ -1,5 +1,10 @@
 """Test the FairX API Client"""
 
+import subprocess
+import sys
+
+from pathlib import Path
+
 import niquests_mock
 import pytest
 
@@ -189,3 +194,20 @@ class TestClientMethods:
         )
         with pytest.raises(exceptions.InvalidTargetCountryError):
             self.client.convert('USA', 'XXX', 100)
+
+
+def test_core_client_with_incompatible_stripe_on_path(tmp_path: Path) -> None:
+    (tmp_path / 'stripe.py').write_text('# No modern Stripe API\n')
+    script = """from fairx import Client, exceptions
+import sys
+
+client = Client(api_key='test')
+assert 'stripe' not in sys.modules
+try:
+    client.stripe_create_checkout_session('USA', 'GBR')
+except exceptions.StripeDependencyError as error:
+    assert 'fairx[stripe]' in str(error)
+else:
+    raise AssertionError('Expected a Stripe dependency error')
+"""
+    subprocess.run([sys.executable, '-c', script], cwd=tmp_path, check=True)  # noqa: S603

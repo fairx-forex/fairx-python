@@ -6,8 +6,6 @@ from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
 from typing import TYPE_CHECKING, cast
 
-import stripe
-
 from fairx import exceptions
 from fairx.country_data import COUNTRY_DATA, country_to_currency_code
 from fairx.models import (
@@ -15,6 +13,16 @@ from fairx.models import (
     CurrencyResolutionStrategy,
     SameCurrencyPolicy,
 )
+
+try:
+    import stripe
+
+    from stripe.params.checkout import SessionCreateParams
+except ImportError as error:
+    raise exceptions.StripeDependencyError from error
+
+CheckoutCreateParams = SessionCreateParams
+
 
 if TYPE_CHECKING:
     import sys
@@ -62,9 +70,11 @@ def get_stripe_client(api_key: str | None) -> stripe.StripeClient:
     """Get a Stripe client instance with the given API key"""
     if not api_key:
         raise exceptions.StripeMissingApiKeyError
-    return stripe.StripeClient(
-        api_key, http_client=stripe.HTTPXClient(allow_sync_methods=True)
-    )
+    try:
+        http_client = stripe.HTTPXClient(allow_sync_methods=True)
+    except ImportError as error:
+        raise exceptions.StripeDependencyError from error
+    return stripe.StripeClient(api_key, http_client=http_client)
 
 
 def resolve_amounts(
@@ -207,9 +217,6 @@ def update_multicurrency_prices(  # noqa: PLR0913
         price_id,
         {'currency_options': currency_options},
     )
-
-
-CheckoutCreateParams = stripe.params.checkout.SessionCreateParams
 
 
 def submit_checkout_session(

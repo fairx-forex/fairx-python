@@ -52,6 +52,14 @@ class StripeInputError(DataValidationError):
     """Parent for exceptions raised for invalid input to Stripe methods"""
 
 
+class StripeDependencyError(ImportError):
+    """The Stripe operation requires the optional SDK dependencies."""
+
+    def __init__(self) -> None:
+        """Explain how to install a compatible Stripe SDK and transport."""
+        super().__init__("Install 'fairx[stripe]' to use Stripe operations")
+
+
 class StripeMissingApiKeyError(StripeInputError):
     """Exception raised when the Stripe API key is missing"""
 
