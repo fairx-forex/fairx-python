@@ -1,0 +1,118 @@
+name: SDK checks
+
+on:
+  workflow_call:
+    outputs:
+      tag:
+        value: ${{ jobs.package.outputs.tag }}
+      prerelease:
+        value: ${{ jobs.package.outputs.prerelease }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: j178/prek-action@6dd76cd3f10a318f0fb0b7743a9651fda964a551 # v2
+      - uses: astral-sh/setup-uv@d31148d669074a8d0a63714ba94f3201e7020bc3 # v8.3.0
+      - name: Check SDK types
+        run: uv run --locked --python 3.10 ty check src
+
+  test:
+    name: test py${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@d31148d669074a8d0a63714ba94f3201e7020bc3 # v8.3.0
+      - name: Test with python ${{ matrix.python-version }}
+        run: uv run --locked coverage run -m pytest
+      - name: Report coverage
+        run: |
+          uv run --locked coverage combine
+          uv run --locked coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    env:
+      UV_PYTHON: "3.14"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@d31148d669074a8d0a63714ba94f3201e7020bc3 # v8.3.0
+        with:
+          version: "0.13.8"
+          checksum: "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91"
+          enable-cache: false
+      - name: Build the source distribution and wheel
+        run: uv build --no-sources
+      - name: Read the package version
+        id: version
+        run: |
+          uv run --locked python - <<'PY' >> "$GITHUB_OUTPUT"
+          from importlib.metadata import version
+          from packaging.version import Version
+
+          release = Version(version('fairx'))
+          print(f'tag=v{release}')
+          print(f'prerelease={str(release.is_prerelease).lower()}')
+          PY
+      - name: Match the release tag to the package version
+        if: github.event_name == 'release'
+        env:
+          EXPECTED_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if [[ "$GITHUB_REF_NAME" != "$EXPECTED_TAG" ]]; then
+            echo "::error::Expected tag $EXPECTED_TAG for this package version."
+            exit 1
+          fi
+      - name: Check distribution metadata
+        run: uv publish --dry-run --trusted-publishing never dist/*
+      - name: Match both distributions to the immutable GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          release="$RUNNER_TEMP/release.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$release"
+          jq -e --arg tag "$GITHUB_REF_NAME" '.immutable and .tag_name == $tag' "$release"
+          for archive in dist/*.whl dist/*.tar.gz; do
+            digest=$(sha256sum "$archive" | cut -d' ' -f1)
+            if ! jq -e --arg name "${archive##*/}" --arg digest "sha256:$digest" \
+              'any(.assets[]; .name == $name and .digest == $digest)' "$release"; then
+              echo "::error::$archive does not match an asset on $GITHUB_REF_NAME."
+              exit 1
+            fi
+          done
+      - name: Test clean installs with and without Stripe
+        run: |
+          for archive in "$PWD"/dist/*.whl "$PWD"/dist/*.tar.gz; do
+            uv run --isolated --no-project --with "$archive" \
+              python -I tests/smoke_distribution.py core
+            uv run --isolated --no-project --with "fairx[stripe] @ $archive" \
+              python -I tests/smoke_distribution.py stripe
+          done
+      - name: Save the checked release distributions
+        if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: python-distributions
+          overwrite: true
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
