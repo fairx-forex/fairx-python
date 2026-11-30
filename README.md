@@ -1,13 +1,31 @@
 # FairX Python SDK
 
-FairX converts prices between regional markets based on the real buying power of customers in each country; not just exchange rates. This SDK provides a Python client for the FairX API and first-class integrations with payment providers and e-commerce platforms that support multicurrency pricing.
+[![CI][ci-badge]][ci]
+[![PyPI version][pypi-badge]][pypi]
+[![Python versions][python-badge]][pypi]
+[![Coverage threshold of 95%][coverage-badge]][ci]
+[![MIT licence][licence-badge]][licence]
+
+[ci]: https://github.com/fairx-forex/fairx-python/actions/workflows/ci.yaml
+[ci-badge]: https://github.com/fairx-forex/fairx-python/actions/workflows/ci.yaml/badge.svg?branch=main
+[pypi]: https://pypi.org/project/fairx/
+[pypi-badge]: https://img.shields.io/pypi/v/fairx
+[python-badge]: https://img.shields.io/pypi/pyversions/fairx
+[coverage-badge]: https://img.shields.io/badge/coverage%20threshold-95%25-blue
+[licence-badge]: https://img.shields.io/badge/licence-MIT-blue
+[licence]: https://github.com/fairx-forex/fairx-python/blob/main/LICENSE
+
+FairX converts prices between regional markets using the buying power of
+customers in each country. The Python SDK gives you access to the Convert and
+Optim APIs and an optional Stripe integration for multicurrency pricing.
 
 ---
 
 ## Calling the API
 
-Install the core SDK with `uv add fairx` and set `FAIRX_API_KEY`. Each
-operation has a namespaced method and a prefixed shortcut on the same client.
+Install the core SDK with `uv add fairx` or `python -m pip install fairx`,
+then set `FAIRX_API_KEY`. Each operation has a namespaced method and a
+prefixed shortcut on the same client.
 
 | Module | Namespaced method | Shortcut |
 | --- | --- | --- |
@@ -201,6 +219,7 @@ Eight countries with no clear dominant market. **`reprice_source_include_source`
 When multiple target countries share a currency, their FairX conversion results must be collapsed to a single amount. The `currency_resolution_strategy` parameter controls how.
 
 This parameter applies in two situations:
+
 - Multiple target countries share a currency (e.g. DEU and FRA both resolve to `eur`).
 - `same_currency_policy` is `reprice_source_target_only` or `reprice_source_include_source` and one or more target countries share the source currency.
 

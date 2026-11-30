@@ -5,32 +5,120 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
+  check:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/checks.yaml
+
+  draft:
+    name: Prepare draft release
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: j178/prek-action@v2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: python-distributions
+          path: dist
+      - name: Create or refresh the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.check.outputs.tag }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          repo="repos/$GH_REPO"
+          head=$(gh api "$repo/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipping a superseded main commit."
+            exit 0
+          fi
 
-  test:
-    name: test py${{ matrix.python-version }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
-    env:
-      UV_PYTHON: ${{ matrix.python-version }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@d31148d669074a8d0a63714ba94f3201e7020bc3 # v8.3.0
-      - name: Test with python ${{ matrix.python-version }}
-        run: uv run --frozen pytest
+          release=$(gh api --paginate "$repo/releases?per_page=100" |
+            jq -c --arg tag "$TAG" '.[] | select(.tag_name == $tag)')
+          if [[ -n "$release" ]] && jq -e '.draft == false' <<< "$release" >/dev/null; then
+            echo "$TAG has already been published."
+            exit 0
+          fi
+
+          tag_ref=$(gh api "$repo/git/matching-refs/tags/$TAG" |
+            jq -r --arg ref "refs/tags/$TAG" '.[] | select(.ref == $ref) | .ref')
+          if [[ -n "$tag_ref" ]]; then
+            tagged_commit=$(gh api "$repo/commits/$tag_ref" --jq '.sha')
+            if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::Existing tag $TAG points to $tagged_commit."
+              exit 1
+            fi
+          fi
+
+          version=${TAG#v}
+          files=("dist/fairx-$version-py3-none-any.whl" "dist/fairx-$version.tar.gz")
+          if [[ -z "$release" ]]; then
+            gh release create "$TAG" "${files[@]}" --repo "$GH_REPO" --draft --target "$GITHUB_SHA" \
+              --generate-notes --prerelease="$PRERELEASE"
+          else
+            for file in "${files[@]}"; do
+              digest=$(sha256sum "$file" | cut -d' ' -f1)
+              if ! jq -e --arg name "${file##*/}" --arg digest "sha256:$digest" \
+                'any(.assets[]; .name == $name and .digest == $digest)' <<< "$release" >/dev/null; then
+                gh release upload "$TAG" "$file" --clobber
+              fi
+            done
+            old_target=$(jq -r '.target_commitish' <<< "$release")
+            if [[ "$old_target" == "$GITHUB_SHA" ]]; then
+              exit 0
+            fi
+
+            notes=$(mktemp -d)
+            endpoint="$repo/releases/$(jq -r '.id' <<< "$release")"
+            generate_notes() {
+              gh api "$repo/releases/generate-notes" -f tag_name="$TAG" \
+                -f target_commitish="$1" | jq -je '.body'
+            }
+
+            # GitHub ignores target_commitish for an existing tag. A branch
+            # name also can't identify the original notes after it moves.
+            if [[ -z "$tag_ref" && "$old_target" =~ ^[0-9a-f]{40}$ ]]; then
+              generate_notes "$old_target" > "$notes/base"
+              generate_notes "$GITHUB_SHA" > "$notes/new"
+            fi
+
+            # Read the maintainer's latest edits after the asset uploads and
+            # notes generation. Update the target and merged body together.
+            latest=$(gh api "$endpoint")
+            jq -e --arg old "$old_target" --arg tag "$TAG" \
+              '.draft and .tag_name == $tag and .target_commitish == $old' <<< "$latest" >/dev/null
+            jq -jr '.body // ""' <<< "$latest" > "$notes/current"
+            update=(-f target_commitish="$GITHUB_SHA")
+            if [[ -f "$notes/base" && -s "$notes/current" ]]; then
+              # The GitHub editor can save CRLF even when the API generated LF.
+              if grep -q $'\r$' "$notes/current"; then
+                perl -pi -e 's/\r?\n/\r\n/' "$notes/base" "$notes/new"
+              fi
+              inputs=("$notes/current" "$notes/base" "$notes/new")
+              status=0
+              git merge-file -p "${inputs[@]}" > "$notes/merged" || status=$?
+              if (( status > 127 )); then exit "$status"; fi
+              if (( status )); then
+                git merge-file -p --ours "${inputs[@]}" > "$notes/merged"
+                echo "::warning::Kept manual edits where the generated notes overlap. Review the draft for $TAG."
+              fi
+              if ! cmp -s "$notes/current" "$notes/merged"; then
+                update+=(-F "body=@$notes/merged")
+              fi
+            elif [[ ! -f "$notes/base" ]]; then
+              echo "::warning::Could not identify the original generated notes. Review the draft for $TAG."
+            fi
+            gh api --method PATCH "$endpoint" "${update[@]}" --silent
+          fi
