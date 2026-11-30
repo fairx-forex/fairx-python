@@ -622,6 +622,27 @@ class TestCheckoutInputValidation:
                 cancel_url='https://example.com/cancel',
             )
 
+    def test_same_source_and_transaction_country_is_rejected(self) -> None:
+        """Checkout requires different source and transaction countries."""
+        with pytest.raises(fairx_exceptions.StripeSameCountryError):
+            create_checkout_session(
+                client=self.client,
+                source_country='USA',
+                transaction_country=' usa ',
+                line_items=[
+                    {
+                        'price_data': {
+                            'unit_amount': 1000,
+                            'product_data': {'name': 'Test product'},
+                        },
+                        'quantity': 1,
+                    }
+                ],
+                mode='payment',
+                success_url='https://example.com/success',
+                cancel_url='https://example.com/cancel',
+            )
+
 
 class TestCheckoutSuccessScenarios:
     """Unit tests for successful Stripe checkout creation."""
@@ -663,7 +684,7 @@ class TestCheckoutSuccessScenarios:
         payload = capture_stripe_checkout_create_calls[0]
         line_item = payload['line_items'][0]
         assert line_item['price_data']['currency'] == 'eur'
-        assert line_item['price_data']['unit_amount'] == 92500
+        assert line_item['price_data']['unit_amount'] == 925
         assert result['id'] == 'cs_test_123'
 
     def test_checkout_converts_each_line_item(
@@ -700,9 +721,9 @@ class TestCheckoutSuccessScenarios:
         payload = capture_stripe_checkout_create_calls[0]
         line_items = payload['line_items']
         assert line_items[0]['price_data']['currency'] == 'cad'
-        assert line_items[0]['price_data']['unit_amount'] == 136153
+        assert line_items[0]['price_data']['unit_amount'] == 1362
         assert line_items[1]['price_data']['currency'] == 'cad'
-        assert line_items[1]['price_data']['unit_amount'] == 272306
+        assert line_items[1]['price_data']['unit_amount'] == 2723
 
     @pytest.mark.parametrize('enabled', [True, False])
     def test_checkout_consumes_metadata_option(
@@ -741,6 +762,96 @@ class TestCheckoutSuccessScenarios:
         assert 'add_metadata' not in payload
         assert payload['metadata'] == expected
         assert metadata == {'order_id': 'ord_123'}
+
+    def test_checkout_preserves_zero_decimal_currency_units(
+        self,
+        mock_fairx_api: niquests_mock.MockRouter,
+        capture_stripe_checkout_create_calls: list[dict[str, object]],
+    ) -> None:
+        """JPY and KRW amounts remain in their zero-decimal units."""
+        create_checkout_session(
+            client=self.client,
+            source_country='JPN',
+            transaction_country='KOR',
+            line_items=[
+                {
+                    'price_data': {
+                        'unit_amount': 1000,
+                        'product_data': {'name': 'Test product'},
+                    },
+                    'quantity': 1,
+                }
+            ],
+            mode='payment',
+            success_url='https://example.com/success',
+            cancel_url='https://example.com/cancel',
+        )
+
+        payload = capture_stripe_checkout_create_calls[0]
+        line_item = payload['line_items'][0]
+
+        assert line_item['price_data']['currency'] == 'krw'
+        assert line_item['price_data']['unit_amount'] == 9000
+
+    def test_checkout_handles_isk_amount_exception(
+        self,
+        mock_fairx_api: niquests_mock.MockRouter,
+        capture_stripe_checkout_create_calls: list[dict[str, object]],
+    ) -> None:
+        """Stripe's ISK representation converts to FairX major units."""
+        create_checkout_session(
+            client=self.client,
+            source_country='ISL',
+            transaction_country='USA',
+            line_items=[
+                {
+                    'price_data': {
+                        'unit_amount': 500,
+                        'product_data': {'name': 'Test product'},
+                    },
+                    'quantity': 1,
+                }
+            ],
+            mode='payment',
+            success_url='https://example.com/success',
+            cancel_url='https://example.com/cancel',
+        )
+
+        payload = capture_stripe_checkout_create_calls[0]
+        line_item = payload['line_items'][0]
+
+        assert line_item['price_data']['currency'] == 'usd'
+        assert line_item['price_data']['unit_amount'] == 400
+
+    def test_checkout_handles_ugx_amount_exception(
+        self,
+        mock_fairx_api: niquests_mock.MockRouter,
+        capture_stripe_checkout_create_calls: list[dict[str, object]],
+    ) -> None:
+        """Stripe's UGX representation converts to FairX major units."""
+        create_checkout_session(
+            client=self.client,
+            source_country='UGA',
+            transaction_country='USA',
+            line_items=[
+                {
+                    'price_data': {
+                        'unit_amount': 500,
+                        'product_data': {'name': 'Test product'},
+                    },
+                    'quantity': 1,
+                }
+            ],
+            mode='payment',
+            success_url='https://example.com/success',
+            cancel_url='https://example.com/cancel',
+        )
+
+        payload = capture_stripe_checkout_create_calls[0]
+        line_item = payload['line_items'][0]
+
+        assert line_item['price_data']['currency'] == 'usd'
+        assert line_item['price_data']['unit_amount'] == 400
 
 
 class TestCheckoutStripeErrorHandling:

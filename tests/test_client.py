@@ -77,8 +77,8 @@ class TestClientMethods:
         ).respond(
             json={
                 'success': True,
-                'rawValue': '75.26',
-                'roundedValue': '75.00',
+                'rawValue': 75.26,
+                'roundedValue': 75.00,
                 'formattedValue': '£75.00',
             },
             status_code=200,
