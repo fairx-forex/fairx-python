@@ -12,6 +12,8 @@ from fairx import Client
 def main(profile: str) -> None:
     """Exercise the core SDK and the requested optional installation."""
     package = distribution('fairx')
+    assert package.metadata['Description-Content-Type'] == 'text/markdown'
+    assert package.metadata['Description'].strip()
     assert package.metadata['License-Expression'] == 'MIT'
     assert any(
         path.name == 'LICENSE' and path.locate().is_file()
